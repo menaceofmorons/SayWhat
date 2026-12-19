@@ -41,11 +41,12 @@ Every worktree builds in its own checkout, so a toolchain that keeps its build o
 No row: the only compiled toolchain is .NET, which `Machine-Setup.md` (Build caches) marks `none`.
 
 ## Package Test Commands (package agents / test-runner)
+Each command builds or tests one project (`{project}`), never the whole solution. Before returning, a package runs the Health Checks test rows its changes touch (`dev-testing`).
+
 | Purpose | Command | Requires |
 | --- | --- | --- |
-| Build (backend) | `dotnet build src/SayWhat.sln --no-restore` | `src/SayWhat.sln` |
-| Unit tests (all) | `dotnet test src/SayWhat.sln --no-restore` | `src/SayWhat.sln` |
-| Unit tests (filtered) | `dotnet test src/SayWhat.sln --no-restore --filter "FullyQualifiedName~{module}"` | `src/SayWhat.sln` |
+| Build (backend) | `dotnet build src/{project} --no-restore` | `src/SayWhat.sln` |
+| Unit tests (filtered) | `dotnet test src/{test project} --no-restore --filter "FullyQualifiedName~{module}"` | `src/SayWhat.sln` |
 
 ## Health Checks (health-check)
 Scopes: `wave` runs only after a merge conflict resolved by an agent or a change to a shared file (T-TLO §2.6), so keep `wave` rows to fast static checks; `full` runs once per work stream (§2.7) and at release (§3), and an unchanged tree is reused. A check must pass on a clean checkout. When a `wave` lint or type-check row already compiles the code a build row compiles, the build row's Scope is `full` only.
@@ -54,9 +55,9 @@ Scopes: `wave` runs only after a merge conflict resolved by an agent or a change
 
 | Name | Command | Requires | Scope | Paths |
 | --- | --- | --- | --- | --- |
-| build | `dotnet build src/SayWhat.sln --no-restore` | `src/SayWhat.sln` | full | — |
+| build | `dotnet build src/SayWhat.sln --no-restore` | `src/SayWhat.sln` | full | `src/` |
 | format | `dotnet format whitespace src/SayWhat.sln --verify-no-changes` | `src/SayWhat.sln` | wave, full | `src/` |
-| unit-all | `dotnet test src/SayWhat.sln --no-restore` | `src/SayWhat.sln` | full | — |
+| unit-all | `dotnet test src/SayWhat.Tests/SayWhat.Tests.csproj --no-restore` | `src/SayWhat.Tests/SayWhat.Tests.csproj` | full | `src/SayWhat.Core/, src/SayWhat.Engines/, src/SayWhat.Platform.Windows/, src/SayWhat.Spike/, src/SayWhat.Tests/, global.json` |
 
 
 ## Test Data (Team Lead)
