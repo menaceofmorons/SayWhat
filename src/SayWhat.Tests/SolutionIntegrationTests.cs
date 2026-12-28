@@ -7,6 +7,8 @@ public class SolutionIntegrationTests
 
     private static readonly string[] ExpectedProjects =
     [
+        "SayWhat.App",
+        "SayWhat.App.Tests",
         "SayWhat.Core",
         "SayWhat.Engines",
         "SayWhat.Platform.Windows",
@@ -34,7 +36,7 @@ public class SolutionIntegrationTests
     ];
 
     [Fact]
-    public void Solution_ListsExactlyTheFiveProjects()
+    public void Solution_ListsExactlyTheSevenProjects()
     {
         var text = File.ReadAllText(Path.Combine(SrcDirectory, "SayWhat.sln"));
         var projects = Regex.Matches(text, @"^Project\(""[^""]+""\) = ""([^""]+)""", RegexOptions.Multiline)
@@ -60,6 +62,7 @@ public class SolutionIntegrationTests
     public void ThirdPartyPackages_AreExactlyTheClearedPackagesAtTheClearedVersions()
     {
         var used = AllPackageReferences()
+            .Distinct()
             .ToDictionary(reference => reference.Name, reference => reference.Version, StringComparer.OrdinalIgnoreCase);
 
         Assert.Equal(
