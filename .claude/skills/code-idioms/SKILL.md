@@ -20,7 +20,10 @@ metadata:
 ### Languages
 | Language | Globs | Reference |
 | --- | --- | --- |
-| {language} | `{glob}` | `references/{language}.md` |
+| C# | `src/**/*.cs` | `references/csharp.md` |
+| Opus-MT (Xenova ONNX exports) | `src/SayWhat.Engines/Lite/**` | `references/opus-mt.md` |
+| fastText (Panlingo) | `src/SayWhat.Core/LanguageDetection/**`, `src/SayWhat.Platform.Windows/FastTextLanguageDetector.cs` | `references/fasttext.md` |
+| Hugging Face API | `src/SayWhat.Engines/Lite/XenovaModelCatalogue.cs`, `src/SayWhat.Spike/PrepareCommand.cs` | `references/huggingface.md` |
 
 ### Boundaries
 | Between | Files | Reference |
