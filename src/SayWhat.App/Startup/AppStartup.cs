@@ -33,7 +33,9 @@ public sealed class AppStartup(
             clock);
         diagnostics.DeleteExpiredFiles();
 
-        return new StartedServices(settings, diagnostics, OpenState(diagnostics));
+        var state = OpenState(diagnostics);
+        diagnostics.Flush();
+        return new StartedServices(settings, diagnostics, state);
     }
 
     private static TimeSpan CleanUpAge(int days) => TimeSpan.FromDays(Math.Min(days, TimeSpan.MaxValue.Days));

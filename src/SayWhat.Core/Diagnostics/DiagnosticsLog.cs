@@ -7,7 +7,9 @@ namespace SayWhat.Core.Diagnostics;
 public sealed partial class DiagnosticsLog
 {
     public const string Redaction = "[redacted]";
+    public const int MaximumEntries = 5000;
 
+    private const int KeyLength = 20;
     private const string FilePrefix = "SayWhat_Diagnostics_";
     private const string FileExtension = ".txt";
     private const string TemporaryExtension = ".tmp";
@@ -15,12 +17,21 @@ public sealed partial class DiagnosticsLog
     private const string EntryTimeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
     private static readonly TimeSpan CollapseWindow = TimeSpan.FromMinutes(1);
 
+    // TUNE: groups a burst of entries into one rewrite without a visible delay in the file.
+    private static readonly TimeSpan WriteDelay = TimeSpan.FromMilliseconds(500);
+
     private readonly string logFolder;
     private readonly TimeSpan cleanUpAge;
     private readonly TimeProvider clock;
     private readonly object gate = new();
-    private readonly List<string> entries = [];
-    private readonly Dictionary<string, RepeatedEntry> engineFailures = new(StringComparer.Ordinal);
+    private readonly object writeGate = new();
+    private readonly Queue<Entry> entries = new();
+    private readonly Dictionary<string, Entry> latest = new(StringComparer.Ordinal);
+    private readonly ITimer writer;
+    private int droppedCount;
+    private DateTimeOffset lastDropped;
+    private bool unwritten = true;
+    private bool writeScheduled;
 
     public DiagnosticsLog(string logFolder, TimeSpan cleanUpAge, TimeProvider? clock = null)
     {
@@ -29,7 +40,8 @@ public sealed partial class DiagnosticsLog
         this.clock = clock ?? TimeProvider.System;
         var launch = this.clock.GetUtcNow().UtcDateTime.ToString(FileTimeFormat, CultureInfo.InvariantCulture);
         FilePath = Path.Combine(logFolder, FilePrefix + launch + FileExtension);
-        Save();
+        writer = this.clock.CreateTimer(_ => WriteScheduled(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        Flush();
     }
 
     public event Action? UnreadableLinesRecorded;
@@ -56,39 +68,18 @@ public sealed partial class DiagnosticsLog
 
     public void RecordUnreadableLine(string fileName, int lineNumber, string rawLine)
     {
-        var place = $"Unreadable line, {Path.GetFileName(fileName)} line {lineNumber}";
+        var place = $"Unreadable line, {Name(Path.GetFileName(fileName))} line {lineNumber}";
         var speakerEnd = rawLine.IndexOf('>');
         var body = speakerEnd < 0
             ? $"{place}, length {rawLine.Length}"
-            : $"{place}: {rawLine[(speakerEnd + 1)..].Trim()}";
+            : $"{place}: {FreeText(rawLine[(speakerEnd + 1)..].Trim())}";
 
-        lock (gate)
-        {
-            Append(Sanitise(body));
-        }
-
+        Append(body);
         RaiseUnreadableLinesRecorded();
     }
 
-    public void RecordEngineFailure(string engineName, EngineErrorCategory category, string? cause = null)
-    {
-        var body = Sanitise($"Engine {engineName}: {category}{Suffix(cause)}");
-
-        lock (gate)
-        {
-            var now = clock.GetUtcNow();
-            if (engineFailures.TryGetValue(body, out var repeated) && now - repeated.FirstSeen < CollapseWindow)
-            {
-                repeated.Count++;
-                entries[repeated.Index] = $"{Stamp(repeated.FirstSeen)} {body} (count {repeated.Count})";
-                Save();
-                return;
-            }
-
-            engineFailures[body] = new RepeatedEntry(entries.Count, now);
-            Append(body);
-        }
-    }
+    public void RecordEngineFailure(string engineName, EngineErrorCategory category, string? cause = null) =>
+        Append($"Engine {Name(engineName)}: {category}{Suffix(cause)}");
 
     public void RecordError(
         string component,
@@ -97,22 +88,48 @@ public sealed partial class DiagnosticsLog
         string? fileName = null,
         int? lineNumber = null)
     {
-        var file = fileName is null ? string.Empty : $", {Path.GetFileName(fileName)}";
+        var file = fileName is null ? string.Empty : $", {Name(Path.GetFileName(fileName))}";
         var line = lineNumber is null ? string.Empty : $" line {lineNumber}";
-        var body = Sanitise($"{component}: {errorType}{file}{line}{Suffix(cause)}");
+        Append($"{Name(component)}: {Name(errorType)}{file}{line}{Suffix(cause)}");
+    }
 
-        lock (gate)
+    public void Flush()
+    {
+        lock (writeGate)
         {
-            Append(body);
+            string[] lines;
+            lock (gate)
+            {
+                if (!unwritten)
+                {
+                    return;
+                }
+
+                lines = Lines();
+                unwritten = false;
+            }
+
+            if (!TryWrite(lines))
+            {
+                lock (gate)
+                {
+                    unwritten = true;
+                }
+            }
         }
     }
 
-    private static string Suffix(string? cause) => string.IsNullOrWhiteSpace(cause) ? string.Empty : $": {cause}";
+    private static string Suffix(string? cause) =>
+        string.IsNullOrWhiteSpace(cause) ? string.Empty : $": {FreeText(cause)}";
 
-    private static string Sanitise(string body) =>
-        KeyCandidate().Replace(
-            LineBreaks().Replace(body, " "),
-            match => match.Value.Any(char.IsLetter) && match.Value.Any(char.IsDigit) ? Redaction : match.Value);
+    private static string FreeText(string text) => KeyInText().Replace(text, Redact);
+
+    private static string Name(string name) => KeyInName().Replace(name, Redact);
+
+    private static string Redact(Match match) =>
+        match.Length >= KeyLength && match.Value.Any(char.IsLetter) && match.Value.Any(char.IsDigit)
+            ? Redaction
+            : match.Value;
 
     private static string Stamp(DateTimeOffset time) =>
         time.UtcDateTime.ToString(EntryTimeFormat, CultureInfo.InvariantCulture);
@@ -154,22 +171,84 @@ public sealed partial class DiagnosticsLog
 
     private void Append(string body)
     {
-        entries.Add($"{Stamp(clock.GetUtcNow())} {body}");
-        Save();
+        var line = LineBreaks().Replace(body, " ");
+
+        lock (gate)
+        {
+            var now = clock.GetUtcNow();
+            if (latest.TryGetValue(line, out var repeated) && now - repeated.FirstSeen < CollapseWindow)
+            {
+                repeated.Count++;
+            }
+            else
+            {
+                if (entries.Count == MaximumEntries)
+                {
+                    DropOldest(now);
+                }
+
+                var entry = new Entry(line, now);
+                entries.Enqueue(entry);
+                latest[line] = entry;
+            }
+
+            unwritten = true;
+            if (!writeScheduled)
+            {
+                writeScheduled = true;
+                writer.Change(WriteDelay, Timeout.InfiniteTimeSpan);
+            }
+        }
     }
 
-    private void Save()
+    private void DropOldest(DateTimeOffset now)
+    {
+        var oldest = entries.Dequeue();
+        if (latest.TryGetValue(oldest.Body, out var current) && current == oldest)
+        {
+            latest.Remove(oldest.Body);
+        }
+
+        droppedCount++;
+        lastDropped = now;
+    }
+
+    private string[] Lines()
+    {
+        var lines = entries.Select(entry =>
+            entry.Count == 1
+                ? $"{Stamp(entry.FirstSeen)} {entry.Body}"
+                : $"{Stamp(entry.FirstSeen)} {entry.Body} (count {entry.Count})");
+
+        return droppedCount == 0
+            ? [.. lines]
+            : [$"{Stamp(lastDropped)} {droppedCount} earlier entries dropped", .. lines];
+    }
+
+    private void WriteScheduled()
+    {
+        lock (gate)
+        {
+            writeScheduled = false;
+        }
+
+        Flush();
+    }
+
+    private bool TryWrite(string[] lines)
     {
         var temporary = FilePath + TemporaryExtension;
         try
         {
             Directory.CreateDirectory(logFolder);
-            File.WriteAllLines(temporary, entries);
+            File.WriteAllLines(temporary, lines);
             File.Move(temporary, FilePath, overwrite: true);
+            return true;
         }
         catch (Exception)
         {
             TryDelete(temporary);
+            return false;
         }
     }
 
@@ -184,15 +263,18 @@ public sealed partial class DiagnosticsLog
         }
     }
 
-    [GeneratedRegex(@"[\p{L}\p{Nd}-]{20,}")]
-    private static partial Regex KeyCandidate();
+    [GeneratedRegex(@"[\p{L}\p{Nd}_-]+(?:\.+[\p{L}\p{Nd}_-]+)*")]
+    private static partial Regex KeyInText();
+
+    [GeneratedRegex(@"[\p{L}\p{Nd}]+")]
+    private static partial Regex KeyInName();
 
     [GeneratedRegex(@"[\r\n\u0085\u2028\u2029]+")]
     private static partial Regex LineBreaks();
 
-    private sealed class RepeatedEntry(int index, DateTimeOffset firstSeen)
+    private sealed class Entry(string body, DateTimeOffset firstSeen)
     {
-        public int Index { get; } = index;
+        public string Body { get; } = body;
 
         public DateTimeOffset FirstSeen { get; } = firstSeen;
 
