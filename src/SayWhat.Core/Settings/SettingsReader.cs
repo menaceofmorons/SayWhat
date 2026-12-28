@@ -48,15 +48,21 @@ internal static class SettingsReader
             "targetLanguage", "shipNameLanguage", "eveLogFolder", "sayWhatLogFolder", "modelFolder");
         var target = general.Required("targetLanguage").OneOf(SettingsLanguages.SelectableTargets);
         var shipName = general.Required("shipNameLanguage").OneOf(SettingsLanguages.Client);
-        var eveLogFolder = general.Required("eveLogFolder").Text();
+        var eveLogFolder = ReadFolder(general.Required("eveLogFolder"));
         var logFolderField = general.Required("sayWhatLogFolder");
-        var logFolder = logFolderField.Text();
+        var logFolder = ReadFolder(logFolderField);
         if (string.Equals(Normalise(eveLogFolder), Normalise(logFolder), StringComparison.OrdinalIgnoreCase))
         {
             throw logFolderField.Invalid();
         }
 
-        return new GeneralSettings(target, shipName, eveLogFolder, logFolder, general.Required("modelFolder").Text());
+        return new GeneralSettings(target, shipName, eveLogFolder, logFolder, ReadFolder(general.Required("modelFolder")));
+    }
+
+    private static string ReadFolder(SettingsField field)
+    {
+        var folder = field.Text();
+        return Path.IsPathFullyQualified(folder) ? folder : throw field.Invalid();
     }
 
     private static string Normalise(string folder) =>

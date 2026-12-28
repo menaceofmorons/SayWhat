@@ -26,9 +26,6 @@ internal sealed class SettingsNode
 
     public List<SettingsNode> Items { get; } = [];
 
-    public static SettingsNode Number(long value, int line) =>
-        new(JsonValueKind.Number, line, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-
     public static SettingsNode Parse(string json)
     {
         var bytes = Encoding.UTF8.GetBytes(json);
