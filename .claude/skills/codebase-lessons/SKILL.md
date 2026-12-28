@@ -30,6 +30,7 @@ metadata:
 - xUnit v3 console output under Microsoft.Testing.Platform is not shown by `dotnet test`; write measurement output to a file named by an env var. (WS-1.5)
 - The xUnit v3 test project is an exe: `SayWhat.Tests.exe -method {Class}.{Method}` runs one test in its own process, for measurements other tests' allocation would disturb. (WS-1.Integration)
 - xUnit v3 conditional skips need `Skip` (message) together with `SkipUnless` and `SkipType`. (WS-1.2)
+- In xUnit v3 tests, pass `TestContext.Current.CancellationToken` to every call that takes a token (xUnit1051); the solution builds with 0 warnings, so keep it there. (WS-2.1)
 
 ### Gotchas
 - EVE chat log folders hold tens of thousands of files and each open costs ~5–30 ms: never open every file; filter by file name first, then read headers. (WS-1.2)
