@@ -62,6 +62,16 @@ public sealed class SettingsValidationTests : IDisposable
             "general.sayWhatLogFolder");
 
     [Theory]
+    [InlineData("general.eveLogFolder", "Logs")]
+    [InlineData("general.sayWhatLogFolder", "Logs")]
+    [InlineData("general.sayWhatLogFolder", "%USERPROFILE%/Documents/SayWhat")]
+    [InlineData("general.sayWhatLogFolder", @"\SayWhat")]
+    [InlineData("general.sayWhatLogFolder", "C:SayWhat")]
+    [InlineData("general.modelFolder", "Models")]
+    public void Load_RejectsAFolderThatIsNotAFullPath(string field, string folder) =>
+        AssertRejected(document => Set(document, field, folder), SettingsProblem.InvalidValue, field);
+
+    [Theory]
     [InlineData("cloudTranslation", "credentialReference")]
     [InlineData("cloudLlm", "model")]
     [InlineData("selfHosted", "address")]
