@@ -190,25 +190,4 @@ public sealed class AppStartupTests : IDisposable
 
     private string[] DiagnosticsFiles() =>
         Directory.GetFiles(locations.DefaultLogFolder, "SayWhat_Diagnostics_*");
-
-    private sealed class RecordingDialog : IStartupDialog
-    {
-        public List<(string Title, string Message)> Errors { get; } = [];
-
-        public void ShowError(string title, string message) => Errors.Add((title, message));
-    }
-
-    private sealed class FixedLanguage : IDisplayLanguage
-    {
-        public string Name => "en-GB";
-    }
-
-    private sealed class SteppingClock : TimeProvider
-    {
-        private DateTimeOffset now = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
-
-        public void Advance(TimeSpan by) => now += by;
-
-        public override DateTimeOffset GetUtcNow() => now;
-    }
 }
