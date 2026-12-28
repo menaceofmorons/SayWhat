@@ -3,6 +3,7 @@ using System.Text;
 using SayWhat.Core.Engines;
 using SayWhat.Core.Models;
 using SayWhat.Engines.Lite;
+using static SayWhat.Tests.LiteTestSupport;
 
 namespace SayWhat.Tests;
 
@@ -55,9 +56,9 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Prepare_is_ready_when_the_pair_is_on_disk()
     {
-        Install("de-en");
+        Install(root, "de-en");
 
-        Assert.IsType<PrepareResult.Ready>(await Engine().Prepare("de", "en", default));
+        Assert.IsType<PrepareResult.Ready>(await Engine().Prepare("de", "en", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -65,44 +66,44 @@ public sealed class LiteEngineTests : IDisposable
     {
         catalogue.Sizes["de-en"] = 1234;
 
-        var result = Assert.IsType<PrepareResult.NeedsDownload>(await Engine().Prepare("de", "en", default));
+        var result = Assert.IsType<PrepareResult.NeedsDownload>(await Engine().Prepare("de", "en", TestContext.Current.CancellationToken));
         Assert.Equal(1234, result.SizeBytes);
     }
 
     [Fact]
     public async Task Prepare_is_no_model_when_the_pair_is_unpublished()
     {
-        Assert.IsType<PrepareResult.NoModel>(await Engine().Prepare("ru", "ko", default));
+        Assert.IsType<PrepareResult.NoModel>(await Engine().Prepare("ru", "ko", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Prepare_pivot_needs_both_halves()
     {
-        Install("de-en");
-        Assert.IsType<PrepareResult.NoModel>(await Engine().Prepare("de", "ru", default));
+        Install(root, "de-en");
+        Assert.IsType<PrepareResult.NoModel>(await Engine().Prepare("de", "ru", TestContext.Current.CancellationToken));
 
         catalogue.Sizes["en-ru"] = 500;
-        var result = Assert.IsType<PrepareResult.NeedsDownload>(await Engine().Prepare("de", "ru", default));
+        var result = Assert.IsType<PrepareResult.NeedsDownload>(await Engine().Prepare("de", "ru", TestContext.Current.CancellationToken));
         Assert.Equal(500, result.SizeBytes);
 
-        Install("en-ru");
-        Assert.IsType<PrepareResult.Ready>(await Engine().Prepare("de", "ru", default));
+        Install(root, "en-ru");
+        Assert.IsType<PrepareResult.Ready>(await Engine().Prepare("de", "ru", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Prepare_english_source_without_a_direct_model_is_no_model()
     {
-        Install("en-de");
+        Install(root, "en-de");
 
-        Assert.IsType<PrepareResult.NoModel>(await Engine().Prepare("en", "ko", default));
+        Assert.IsType<PrepareResult.NoModel>(await Engine().Prepare("en", "ko", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Translate_uses_the_direct_pair()
     {
-        Install("de-en");
+        Install(root, "de-en");
 
-        var result = await Engine().Translate("hallo", "de", "en", default);
+        var result = await Engine().Translate("hallo", "de", "en", TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
         Assert.Equal("hallo|de-en", result.Text);
@@ -112,8 +113,8 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Translate_pivots_through_english_with_both_models_resident()
     {
-        Install("de-en");
-        Install("en-ru");
+        Install(root, "de-en");
+        Install(root, "en-ru");
         ModelHost? host = null;
         var residentDuringChain = new List<string>();
         var engine = Engine(hostOut: h => host = h, onTranslate: pair =>
@@ -121,7 +122,7 @@ public sealed class LiteEngineTests : IDisposable
             residentDuringChain.AddRange(host!.LoadedKeys);
         });
 
-        var result = await engine.Translate("hallo", "de", "ru", default);
+        var result = await engine.Translate("hallo", "de", "ru", TestContext.Current.CancellationToken);
 
         Assert.Equal("hallo|de-en|en-ru", result.Text);
         Assert.Contains("lite/de-en", residentDuringChain);
@@ -131,7 +132,7 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Translate_without_a_route_is_no_model()
     {
-        var result = await Engine().Translate("hi", "ru", "ko", default);
+        var result = await Engine().Translate("hi", "ru", "ko", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.NoModel, result.Error!.Category);
     }
@@ -141,7 +142,7 @@ public sealed class LiteEngineTests : IDisposable
     {
         catalogue.Sizes["de-en"] = 10;
 
-        var result = await Engine().Translate("hi", "de", "en", default);
+        var result = await Engine().Translate("hi", "de", "en", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.Unavailable, result.Error!.Category);
     }
@@ -151,7 +152,7 @@ public sealed class LiteEngineTests : IDisposable
     {
         catalogue.Fails = true;
 
-        var result = await Engine().Translate("hi", "de", "en", default);
+        var result = await Engine().Translate("hi", "de", "en", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.Unavailable, result.Error!.Category);
     }
@@ -159,9 +160,9 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Translate_with_a_model_that_fails_to_load_is_unavailable()
     {
-        Install("de-en");
+        Install(root, "de-en");
 
-        var result = await Engine(loadFails: true).Translate("hi", "de", "en", default);
+        var result = await Engine(loadFails: true).Translate("hi", "de", "en", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.Unavailable, result.Error!.Category);
     }
@@ -169,9 +170,9 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Translate_that_throws_in_inference_is_bad_response()
     {
-        Install("de-en");
+        Install(root, "de-en");
 
-        var result = await Engine(onTranslate: _ => throw new InvalidOperationException("boom")).Translate("hi", "de", "en", default);
+        var result = await Engine(onTranslate: _ => throw new InvalidOperationException("boom")).Translate("hi", "de", "en", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.BadResponse, result.Error!.Category);
     }
@@ -179,9 +180,9 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Translate_that_returns_empty_text_is_bad_response()
     {
-        Install("de-en");
+        Install(root, "de-en");
 
-        var result = await Engine(output: _ => "  ").Translate("hi", "de", "en", default);
+        var result = await Engine(output: _ => "  ").Translate("hi", "de", "en", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.BadResponse, result.Error!.Category);
     }
@@ -189,11 +190,11 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Translate_that_exceeds_the_request_timeout_is_timeout()
     {
-        Install("de-en");
+        Install(root, "de-en");
         using var gate = new ManualResetEventSlim();
         var engine = Engine(timeout: TimeSpan.FromMilliseconds(100), onTranslate: _ => gate.Wait(TimeSpan.FromSeconds(30)));
 
-        var result = await engine.Translate("hi", "de", "en", default);
+        var result = await engine.Translate("hi", "de", "en", TestContext.Current.CancellationToken);
         gate.Set();
 
         Assert.Equal(EngineErrorCategory.Timeout, result.Error!.Category);
@@ -205,7 +206,7 @@ public sealed class LiteEngineTests : IDisposable
         var client = new HttpClient(new ThrowingHandler(() => new TaskCanceledException("timed out")));
         var engine = Engine(new XenovaModelCatalogue(client));
 
-        var result = await engine.Translate("hi", "de", "en", default);
+        var result = await engine.Translate("hi", "de", "en", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.Timeout, result.Error!.Category);
     }
@@ -216,7 +217,7 @@ public sealed class LiteEngineTests : IDisposable
         var client = new HttpClient(new HangingHandler());
         var engine = Engine(new XenovaModelCatalogue(client), TimeSpan.FromMilliseconds(100));
 
-        var result = await engine.Translate("hi", "de", "en", default);
+        var result = await engine.Translate("hi", "de", "en", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.Timeout, result.Error!.Category);
     }
@@ -237,7 +238,7 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Translate_honours_caller_cancellation()
     {
-        Install("de-en");
+        Install(root, "de-en");
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
@@ -248,16 +249,16 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Release_frees_loaded_models_and_the_engine_still_works_afterwards()
     {
-        Install("de-en");
+        Install(root, "de-en");
         var disposed = new List<string>();
         var engine = Engine(onDispose: disposed.Add);
-        await engine.Translate("a", "de", "en", default);
+        await engine.Translate("a", "de", "en", TestContext.Current.CancellationToken);
 
         await engine.Release();
         await engine.Release();
 
         Assert.Single(disposed);
-        Assert.True((await engine.Translate("b", "de", "en", default)).IsSuccess);
+        Assert.True((await engine.Translate("b", "de", "en", TestContext.Current.CancellationToken)).IsSuccess);
     }
 
     [Fact]
@@ -266,7 +267,7 @@ public sealed class LiteEngineTests : IDisposable
         var files = string.Join(",", LiteEngine.RequiredFiles.Select(f => $"{{\"rfilename\":\"{f}\",\"size\":10}}"));
         var catalogue = new XenovaModelCatalogue(new HttpClient(new StubHandler(HttpStatusCode.OK, $"{{\"siblings\":[{files}]}}")));
 
-        Assert.Equal(10L * LiteEngine.RequiredFiles.Count, await catalogue.FindSizeAsync(new LanguagePair("de", "en"), default));
+        Assert.Equal(10L * LiteEngine.RequiredFiles.Count, await catalogue.FindSizeAsync(new LanguagePair("de", "en"), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -275,8 +276,8 @@ public sealed class LiteEngineTests : IDisposable
         var missing = new XenovaModelCatalogue(new HttpClient(new StubHandler(HttpStatusCode.NotFound, "")));
         var incomplete = new XenovaModelCatalogue(new HttpClient(new StubHandler(HttpStatusCode.OK, "{\"siblings\":[{\"rfilename\":\"vocab.json\",\"size\":1}]}")));
 
-        Assert.Null(await missing.FindSizeAsync(new LanguagePair("ru", "ko"), default));
-        Assert.Null(await incomplete.FindSizeAsync(new LanguagePair("de", "en"), default));
+        Assert.Null(await missing.FindSizeAsync(new LanguagePair("ru", "ko"), TestContext.Current.CancellationToken));
+        Assert.Null(await incomplete.FindSizeAsync(new LanguagePair("de", "en"), TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -294,8 +295,8 @@ public sealed class LiteEngineTests : IDisposable
             LitePairTranslator.Load,
             TimeSpan.FromSeconds(120));
 
-        Assert.IsType<PrepareResult.Ready>(await engine.Prepare(source, target, default));
-        var result = await engine.Translate(line, source, target, default);
+        Assert.IsType<PrepareResult.Ready>(await engine.Prepare(source, target, TestContext.Current.CancellationToken));
+        var result = await engine.Translate(line, source, target, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess, result.Error?.Detail);
         Assert.Contains(expected, word => result.Text!.Contains(word, StringComparison.OrdinalIgnoreCase));
@@ -312,7 +313,7 @@ public sealed class LiteEngineTests : IDisposable
     {
         var catalogue = new XenovaModelCatalogue(new HttpClient(new StubHandler(status, "")));
 
-        Assert.Null(await catalogue.FindSizeAsync(new LanguagePair("de", "ru"), default));
+        Assert.Null(await catalogue.FindSizeAsync(new LanguagePair("de", "ru"), TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -322,7 +323,7 @@ public sealed class LiteEngineTests : IDisposable
     {
         var catalogue = new XenovaModelCatalogue(new HttpClient(new StubHandler(status, "")));
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => catalogue.FindSizeAsync(new LanguagePair("de", "en"), default));
+        await Assert.ThrowsAsync<HttpRequestException>(() => catalogue.FindSizeAsync(new LanguagePair("de", "en"), TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -334,7 +335,7 @@ public sealed class LiteEngineTests : IDisposable
         var client = new HttpClient(new RoutingHandler(url =>
             url.Contains("opus-mt-de-en") || url.Contains("opus-mt-en-ru") ? (HttpStatusCode.OK, listing) : (missing, "")));
 
-        var prepared = await Engine(new XenovaModelCatalogue(client)).Prepare("de", "ru", default);
+        var prepared = await Engine(new XenovaModelCatalogue(client)).Prepare("de", "ru", TestContext.Current.CancellationToken);
 
         var download = Assert.IsType<PrepareResult.NeedsDownload>(prepared);
         Assert.Equal(20L * LiteEngine.RequiredFiles.Count, download.SizeBytes);
@@ -347,8 +348,8 @@ public sealed class LiteEngineTests : IDisposable
     {
         var client = new HttpClient(new StubHandler(missing, ""));
 
-        var prepared = await Engine(new XenovaModelCatalogue(client)).Prepare("ru", "ko", default);
-        var translated = await Engine(new XenovaModelCatalogue(client)).Translate("hi", "ru", "ko", default);
+        var prepared = await Engine(new XenovaModelCatalogue(client)).Prepare("ru", "ko", TestContext.Current.CancellationToken);
+        var translated = await Engine(new XenovaModelCatalogue(client)).Translate("hi", "ru", "ko", TestContext.Current.CancellationToken);
 
         Assert.IsType<PrepareResult.NoModel>(prepared);
         Assert.Equal(EngineErrorCategory.NoModel, translated.Error!.Category);
@@ -357,11 +358,11 @@ public sealed class LiteEngineTests : IDisposable
     [Fact]
     public async Task Missing_direct_repository_pivots_through_english_on_translate()
     {
-        Install("de-en");
-        Install("en-ru");
+        Install(root, "de-en");
+        Install(root, "en-ru");
         var client = new HttpClient(new StubHandler(HttpStatusCode.Unauthorized, ""));
 
-        var result = await Engine(new XenovaModelCatalogue(client)).Translate("hallo", "de", "ru", default);
+        var result = await Engine(new XenovaModelCatalogue(client)).Translate("hallo", "de", "ru", TestContext.Current.CancellationToken);
 
         Assert.Equal("hallo|de-en|en-ru", result.Text);
     }
@@ -371,7 +372,7 @@ public sealed class LiteEngineTests : IDisposable
     {
         var client = new HttpClient(new StubHandler(HttpStatusCode.InternalServerError, ""));
 
-        var result = await Engine(new XenovaModelCatalogue(client)).Translate("hi", "de", "ru", default);
+        var result = await Engine(new XenovaModelCatalogue(client)).Translate("hi", "de", "ru", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.Unavailable, result.Error!.Category);
     }
@@ -382,13 +383,10 @@ public sealed class LiteEngineTests : IDisposable
         Assert.SkipUnless(Environment.GetEnvironmentVariable("SAYWHAT_FETCH_TEST_MODELS") == "1", "live catalogue checks are opt-in");
         using var client = new HttpClient();
 
-        var prepared = await Engine(new XenovaModelCatalogue(client)).Prepare("de", "ru", default);
+        var prepared = await Engine(new XenovaModelCatalogue(client)).Prepare("de", "ru", TestContext.Current.CancellationToken);
 
         Assert.IsType<PrepareResult.NeedsDownload>(prepared);
     }
-
-    private static string ListingJson(long size) =>
-        "{\"siblings\":[" + string.Join(",", LiteEngine.RequiredFiles.Select(f => $"{{\"rfilename\":\"{f}\",\"size\":{size}}}")) + "]}";
 
     [Theory]
     [InlineData("../evil", "en")]
@@ -400,8 +398,8 @@ public sealed class LiteEngineTests : IDisposable
     {
         var engine = Engine(new XenovaModelCatalogue(new HttpClient(new ThrowingHandler(() => new InvalidOperationException("reached catalogue")))));
 
-        Assert.IsType<PrepareResult.NoModel>(await engine.Prepare(source, target, default));
-        Assert.Equal(EngineErrorCategory.NoModel, (await engine.Translate("hi", source, target, default)).Error!.Category);
+        Assert.IsType<PrepareResult.NoModel>(await engine.Prepare(source, target, TestContext.Current.CancellationToken));
+        Assert.Equal(EngineErrorCategory.NoModel, (await engine.Translate("hi", source, target, TestContext.Current.CancellationToken)).Error!.Category);
     }
 
     [Fact]
@@ -414,7 +412,7 @@ public sealed class LiteEngineTests : IDisposable
             return (HttpStatusCode.NotFound, "");
         }));
 
-        await new XenovaModelCatalogue(client).FindSizeAsync(new LanguagePair("a/b", "c?d"), default);
+        await new XenovaModelCatalogue(client).FindSizeAsync(new LanguagePair("a/b", "c?d"), TestContext.Current.CancellationToken);
 
         Assert.Contains("opus-mt-a%2Fb-c%3Fd", requested);
     }
@@ -424,19 +422,9 @@ public sealed class LiteEngineTests : IDisposable
     {
         var engine = Engine();
 
-        var result = await engine.Translate("Привет", "ru", "ko", default);
+        var result = await engine.Translate("Привет", "ru", "ko", TestContext.Current.CancellationToken);
 
         Assert.Equal(EngineErrorCategory.NoModel, result.Error!.Category);
-    }
-
-    private void Install(string pair)
-    {
-        foreach (var file in LiteEngine.RequiredFiles)
-        {
-            var path = Path.Combine(root, "lite", pair, file);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, "x");
-        }
     }
 
     private LiteEngine Engine(
@@ -525,15 +513,6 @@ public sealed class LiteEngineTests : IDisposable
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
-        }
-    }
-
-    private sealed class RoutingHandler(Func<string, (HttpStatusCode Status, string Body)> route) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var (status, body) = route(request.RequestUri!.AbsoluteUri);
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
         }
     }
 }

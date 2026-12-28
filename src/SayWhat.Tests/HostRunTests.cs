@@ -106,7 +106,7 @@ public sealed class HostRunTests : IDisposable
     public async Task EveryStatePrintsInArrivalOrderInTheLayout(string encodingName)
     {
         var path = CreateLocal(encodingName);
-        var run = Start();
+        var run = Start(stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         Append(path, encodingName, Line("Other", Russian) + Line("Pilot One", "my own line") + Line("EVE System", "Channel changed") + Line("Other", "zzz") + Line("Other", "good morning"));
@@ -130,7 +130,7 @@ public sealed class HostRunTests : IDisposable
     {
         engine.FailWith = EngineErrorCategory.Unavailable;
         var path = CreateLocal("utf16le");
-        var run = Start();
+        var run = Start(stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         Append(path, "utf16le", Line("Other", Russian));
@@ -145,11 +145,11 @@ public sealed class HostRunTests : IDisposable
     {
         engine.Hold();
         var path = CreateLocal("utf8bom");
-        var run = Start();
+        var run = Start(stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         Append(path, "utf8bom", Line("Other", Russian) + Line("Pilot One", "later line"));
-        await Task.Delay(600);
+        await Task.Delay(600, TestContext.Current.CancellationToken);
         Assert.Empty(PrintedLines());
 
         engine.Open();
@@ -164,7 +164,7 @@ public sealed class HostRunTests : IDisposable
     {
         engine.Hold();
         var path = CreateLocal("utf8bom");
-        var run = Start(waitMax: TimeSpan.FromMilliseconds(300));
+        var run = Start(waitMax: TimeSpan.FromMilliseconds(300), stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         Append(path, "utf8bom", Line("Other", Russian) + Line("Pilot One", "later line"));
@@ -179,7 +179,7 @@ public sealed class HostRunTests : IDisposable
     public async Task SessionEndStopsTheRunAndReleasesTheEngineAndDetector()
     {
         var path = CreateLocal("utf16le");
-        var run = Start();
+        var run = Start(stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         var code = await EndSession(path, run);
@@ -198,7 +198,7 @@ public sealed class HostRunTests : IDisposable
         WaitForHost("following");
 
         source.Cancel();
-        var code = await run.WaitAsync(Wait);
+        var code = await run.WaitAsync(Wait, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, code);
         Assert.Equal(1, engine.ReleaseCalls);
@@ -209,7 +209,7 @@ public sealed class HostRunTests : IDisposable
     public async Task TranslationOffPrintsEverythingUnmarked()
     {
         var path = CreateLocal("utf16le");
-        var run = Start(Options(translation: false));
+        var run = Start(Options(translation: false), stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         Append(path, "utf16le", Line("Other", Russian) + Line("Other", "good morning"));
@@ -223,7 +223,7 @@ public sealed class HostRunTests : IDisposable
     [Fact]
     public async Task NoLivePilotStopsWithAMessage()
     {
-        var code = await Start().WaitAsync(Wait);
+        var code = await Start(stop: TestContext.Current.CancellationToken).WaitAsync(Wait, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, code);
         Assert.Contains("no live EVE pilot", output.Snapshot());
@@ -235,7 +235,7 @@ public sealed class HostRunTests : IDisposable
         CreateLocal("utf8bom");
         CreateLocal("utf8bom", "Pilot Two", "Local_20261124_090000_2.txt");
 
-        var code = await Start().WaitAsync(Wait);
+        var code = await Start(stop: TestContext.Current.CancellationToken).WaitAsync(Wait, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, code);
         Assert.Contains("[host] several live pilots: Pilot One, Pilot Two; pass --pilot", output.Snapshot());
@@ -245,7 +245,7 @@ public sealed class HostRunTests : IDisposable
     public async Task UnparseableLinePrintsAHostWarning()
     {
         var path = CreateLocal("utf16le");
-        var run = Start();
+        var run = Start(stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         Append(path, "utf16le", "garbage without a timestamp\r\n");
@@ -258,7 +258,7 @@ public sealed class HostRunTests : IDisposable
     {
         engine.ThrowOnTranslate = true;
         var path = CreateLocal("utf16le");
-        var run = Start();
+        var run = Start(stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         Append(path, "utf16le", Line("Other", Russian));
@@ -271,7 +271,7 @@ public sealed class HostRunTests : IDisposable
     {
         detector.ThrowOnDetect = true;
         var path = CreateLocal("utf16le");
-        var run = Start();
+        var run = Start(stop: TestContext.Current.CancellationToken);
         WaitForHost("following");
 
         Append(path, "utf16le", Line("Other", Russian));
@@ -284,7 +284,7 @@ public sealed class HostRunTests : IDisposable
     {
         CreateLocal("utf8bom");
 
-        var code = await Start(new HostRunOptions("Nobody", HostRunOptions.DefaultChannel, "en", true)).WaitAsync(Wait);
+        var code = await Start(new HostRunOptions("Nobody", HostRunOptions.DefaultChannel, "en", true), stop: TestContext.Current.CancellationToken).WaitAsync(Wait, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, code);
         Assert.Contains("Nobody is not live", output.Snapshot());
