@@ -1,5 +1,37 @@
+using System.Windows;
+using SayWhat.App.Startup;
+using SayWhat.Platform.Windows.LogIngest;
+using SayWhat.Platform.Windows.Settings;
+using SayWhat.Platform.Windows.Storage;
+
 namespace SayWhat.App;
 
 public partial class App : System.Windows.Application
 {
+    private UnhandledExceptions? unhandledExceptions;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        var started = new AppStartup(
+            new WindowsDataLocations(),
+            new WindowsEveLogFolder(),
+            new WindowsDisplayLanguage(),
+            new MessageBoxStartupDialog()).Start();
+        if (started is null)
+        {
+            Shutdown(1);
+            return;
+        }
+
+        new MainWindow().Show();
+        unhandledExceptions = new UnhandledExceptions(Dispatcher, started.Diagnostics);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        unhandledExceptions?.Dispose();
+        base.OnExit(e);
+    }
 }
