@@ -112,10 +112,22 @@ public sealed class AppStartupTests : IDisposable
         using var handlers = new UnhandledExceptions(Dispatcher.CurrentDispatcher, diagnostics);
 
         handlers.Record(new AggregateException(Thrown()));
+        diagnostics.Flush();
 
         var text = File.ReadAllText(diagnostics.FilePath);
         Assert.Contains($"{nameof(AppStartupTests)}: InvalidOperationException", text);
         Assert.DoesNotContain("secret text", text);
+    }
+
+    [Fact]
+    public void FatalException_IsInTheFileAtOnce()
+    {
+        var diagnostics = startup.Start()!.Diagnostics;
+        using var handlers = new UnhandledExceptions(Dispatcher.CurrentDispatcher, diagnostics);
+
+        handlers.RecordFatal(Thrown());
+
+        Assert.Contains("InvalidOperationException", File.ReadAllText(diagnostics.FilePath));
     }
 
     [Fact]
@@ -141,6 +153,7 @@ public sealed class AppStartupTests : IDisposable
         });
 
         Assert.True(ranAfterwards);
+        diagnostics.Flush();
         var text = File.ReadAllText(diagnostics.FilePath);
         Assert.Contains("InvalidOperationException", text);
         Assert.DoesNotContain("secret text", text);

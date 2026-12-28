@@ -12,16 +12,51 @@ public sealed class DiagnosticsTests : IDisposable
 
     private sealed class ManualClock : TimeProvider
     {
+        private readonly ManualTimer timer = new();
+
         public DateTimeOffset Now { get; set; }
 
+        public int ScheduledWrites => timer.Changes;
+
         public override DateTimeOffset GetUtcNow() => Now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            timer.Fire = () => callback(state);
+            return timer;
+        }
+
+        public void FireTimer() => timer.Fire();
+    }
+
+    private sealed class ManualTimer : ITimer
+    {
+        public Action Fire { get; set; } = () => { };
+
+        public int Changes { get; private set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            Changes++;
+            return true;
+        }
+
+        public void Dispose()
+        {
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     private DiagnosticsLog Create(string? folder = null) => new(folder ?? _dir, CleanUpAge, _clock);
 
-    private static string[] Entries(DiagnosticsLog log) => File.ReadAllLines(log.FilePath);
+    private static string[] Entries(DiagnosticsLog log)
+    {
+        log.Flush();
+        return File.ReadAllLines(log.FilePath);
+    }
 
     [Fact]
     public void Launch_CreatesOneFileNamedWithUtcLaunchTime()
@@ -96,7 +131,9 @@ public sealed class DiagnosticsTests : IDisposable
     [InlineData("abcdefghij012345678", false)]
     [InlineData("abcdefghijklmnopqrstuvwxyz", false)]
     [InlineData("012345678901234567890123", false)]
-    [InlineData("abcdefghij_0123456789", false)]
+    [InlineData("abcdefghij_0123456789", true)]
+    [InlineData("abcdefghij.0123456789", true)]
+    [InlineData("abcdefghij 0123456789", false)]
     public void KeyLikeText_IsRedactedFromEveryKindOfEntry(string text, bool redacted)
     {
         var log = Create();
@@ -112,6 +149,109 @@ public sealed class DiagnosticsTests : IDisposable
             Assert.Equal(!redacted, entry.Contains(text));
             Assert.Equal(redacted, entry.Contains(DiagnosticsLog.Redaction));
         });
+    }
+
+    [Theory]
+    [InlineData("AIzaSyB1_cd-efGH_ij-klMN_op-qrST_uv-wx3")]
+    [InlineData("eyJhbGci9.eyJzdWIi1.OiIxMjM0")]
+    [InlineData("ab12_cd34_ef56_gh78_ij90")]
+    public void KeyWithUnderscoreOrDot_IsRedactedFromFreeText(string key)
+    {
+        var log = Create();
+
+        log.RecordError("Cloud", "Rejected", $"key {key} refused");
+        log.RecordUnreadableLine("Local.txt", 1, $"Speaker > {key}");
+
+        Assert.Equal(
+            [
+                "2026-12-28T14:03:05Z Cloud: Rejected: key [redacted] refused",
+                "2026-12-28T14:03:05Z Unreadable line, Local.txt line 1: [redacted]",
+            ],
+            Entries(log));
+    }
+
+    [Theory]
+    [InlineData("translator-model-gpt-4o-mini")]
+    [InlineData("opus-mt-tc-big-en-2-fr.onnx")]
+    [InlineData("Local_20261228_140000_2112000000.txt")]
+    public void LongNames_AreKeptAsFileAndEngineNames(string name)
+    {
+        var log = Create();
+
+        log.RecordEngineFailure(name, EngineErrorCategory.Timeout);
+        log.RecordError("Downloader", "IOException", fileName: name);
+        log.RecordUnreadableLine(name, 1, "no speaker");
+
+        Assert.All(Entries(log), entry => Assert.Contains(name, entry));
+    }
+
+    [Fact]
+    public void RepeatedIdenticalErrors_WithinAMinute_CollapseIntoOneCountedEntry()
+    {
+        var log = Create();
+
+        log.RecordError("MainWindow", "InvalidOperationException");
+        log.RecordError("MainWindow", "InvalidOperationException");
+        log.RecordError("MainWindow", "InvalidOperationException");
+
+        Assert.Equal(["2026-12-28T14:03:05Z MainWindow: InvalidOperationException (count 3)"], Entries(log));
+    }
+
+    [Fact]
+    public void Recording_DoesNotWriteOnTheCallingThread()
+    {
+        var log = Create();
+
+        log.RecordError("Downloader", "IOException");
+
+        Assert.Empty(File.ReadAllLines(log.FilePath));
+    }
+
+    [Fact]
+    public void Entries_AreWrittenTogetherByTheScheduledWrite()
+    {
+        var log = Create();
+
+        log.RecordError("Downloader", "first");
+        log.RecordError("Downloader", "second");
+
+        Assert.Equal(1, _clock.ScheduledWrites);
+        _clock.FireTimer();
+        Assert.Equal(2, File.ReadAllLines(log.FilePath).Length);
+
+        log.RecordError("Downloader", "third");
+
+        Assert.Equal(2, _clock.ScheduledWrites);
+        _clock.FireTimer();
+        Assert.Equal(3, File.ReadAllLines(log.FilePath).Length);
+    }
+
+    [Fact]
+    public void Entries_ReachTheFileWithoutAFlush()
+    {
+        var log = new DiagnosticsLog(_dir, CleanUpAge);
+
+        log.RecordError("Downloader", "IOException");
+
+        Assert.True(
+            SpinWait.SpinUntil(() => new FileInfo(log.FilePath).Length > 0, TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void Entries_AreLimited_KeepingTheNewest()
+    {
+        var log = Create();
+
+        for (var line = 1; line <= DiagnosticsLog.MaximumEntries + 2; line++)
+        {
+            log.RecordUnreadableLine("Local.txt", line, "no speaker");
+        }
+
+        var entries = Entries(log);
+        Assert.Equal(DiagnosticsLog.MaximumEntries + 1, entries.Length);
+        Assert.Equal("2026-12-28T14:03:05Z 2 earlier entries dropped", entries[0]);
+        Assert.Contains("line 3,", entries[1]);
+        Assert.Contains($"line {DiagnosticsLog.MaximumEntries + 2},", entries[^1]);
     }
 
     [Fact]
@@ -255,6 +395,7 @@ public sealed class DiagnosticsTests : IDisposable
         log.RecordEngineFailure("Lite", EngineErrorCategory.Timeout);
         log.RecordEngineFailure("Lite", EngineErrorCategory.Timeout);
         log.RecordUnreadableLine("Local.txt", 1, "one");
+        log.Flush();
 
         Assert.Equal(1, raised);
         Assert.False(File.Exists(log.FilePath));
@@ -268,6 +409,7 @@ public sealed class DiagnosticsTests : IDisposable
         using (new FileStream(log.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             log.RecordError("Downloader", "first");
+            log.Flush();
         }
 
         log.RecordError("Downloader", "second");

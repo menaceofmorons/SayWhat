@@ -1,5 +1,6 @@
 using System.Windows;
 using SayWhat.App.Startup;
+using SayWhat.Core.Diagnostics;
 using SayWhat.Platform.Windows.LogIngest;
 using SayWhat.Platform.Windows.Settings;
 using SayWhat.Platform.Windows.Storage;
@@ -9,6 +10,7 @@ namespace SayWhat.App;
 public partial class App : System.Windows.Application
 {
     private UnhandledExceptions? unhandledExceptions;
+    private DiagnosticsLog? diagnostics;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -25,6 +27,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        diagnostics = started.Diagnostics;
         new MainWindow().Show();
         unhandledExceptions = new UnhandledExceptions(Dispatcher, started.Diagnostics);
     }
@@ -32,6 +35,7 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         unhandledExceptions?.Dispose();
+        diagnostics?.Flush();
         base.OnExit(e);
     }
 }

@@ -33,6 +33,12 @@ public sealed class UnhandledExceptions : IDisposable
         diagnostics.RecordError(ComponentOf(exception), exception.GetType().Name);
     }
 
+    public void RecordFatal(Exception exception)
+    {
+        Record(exception);
+        diagnostics.Flush();
+    }
+
     public void Dispose()
     {
         dispatcher.UnhandledException -= OnDispatcherException;
@@ -72,7 +78,7 @@ public sealed class UnhandledExceptions : IDisposable
     {
         if (e.ExceptionObject is Exception exception)
         {
-            Record(exception);
+            RecordFatal(exception);
         }
     }
 }
