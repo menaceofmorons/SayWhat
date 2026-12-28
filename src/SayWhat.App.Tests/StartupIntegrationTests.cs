@@ -53,7 +53,7 @@ public sealed class StartupIntegrationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("\"targetLanguage\"", "\"targetLanguage\": en,", "\"targetLanguage\"", "(document)")]
+    [InlineData("\"targetLanguage\"", "\"targetLanguage\": en,", "\"targetLanguage\"", "general.targetLanguage")]
     [InlineData("\"targetLanguage\"", "\"targetLanguage\": \"en\", \"surprise\": 1,", "\"targetLanguage\"", "general.surprise")]
     [InlineData("\"shipNameLanguage\"", "", "\"general\"", "general.shipNameLanguage")]
     public void UnreadableSettings_StopStartUpAndLeaveTheFileAsItWas(
