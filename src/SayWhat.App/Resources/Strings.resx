@@ -15,4 +15,12 @@
   <data name="MainWindowTitle" xml:space="preserve">
     <value>SayWhat</value>
   </data>
+  <data name="InvalidSettingsMessage" xml:space="preserve">
+    <value>SayWhat cannot start because the settings file is not valid.
+
+Line: {0}
+Field: {1}
+
+File: {2}</value>
+  </data>
 </root>
