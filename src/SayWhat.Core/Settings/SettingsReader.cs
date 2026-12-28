@@ -15,7 +15,7 @@ internal static class SettingsReader
         var root = new SettingsField(node, string.Empty);
         if (node.Kind != System.Text.Json.JsonValueKind.Object)
         {
-            throw new SettingsException(SettingsProblem.InvalidValue, node.Line, SettingsNode.Document);
+            throw new SettingsException(SettingsProblem.InvalidValue, node.Line, field: null);
         }
 
         var version = root.Object().Required(SchemaVersionName);

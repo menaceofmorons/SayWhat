@@ -10,7 +10,7 @@ public enum SettingsProblem
 
 public sealed class SettingsException : Exception
 {
-    public SettingsException(SettingsProblem problem, int line, string field, Exception? inner = null)
+    public SettingsException(SettingsProblem problem, int line, string? field, Exception? inner = null)
         : base($"Settings file line {line}, field '{field}': {problem}", inner)
     {
         Problem = problem;
@@ -22,5 +22,5 @@ public sealed class SettingsException : Exception
 
     public int Line { get; }
 
-    public string Field { get; }
+    public string? Field { get; }
 }

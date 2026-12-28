@@ -28,8 +28,11 @@ public partial class App : System.Windows.Application
         }
 
         diagnostics = started.Diagnostics;
-        new MainWindow().Show();
         unhandledExceptions = new UnhandledExceptions(Dispatcher, started.Diagnostics);
+        if (!unhandledExceptions.TryOpenWindow(() => new MainWindow().Show()))
+        {
+            Shutdown(1);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

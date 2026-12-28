@@ -45,7 +45,7 @@ public sealed class SettingsService
         }
         catch (DecoderFallbackException exception)
         {
-            throw new SettingsException(SettingsProblem.SyntaxError, 1, SettingsNode.Document, exception);
+            throw new SettingsException(SettingsProblem.SyntaxError, 1, field: null, exception);
         }
 
         return SettingsReader.Read(json);

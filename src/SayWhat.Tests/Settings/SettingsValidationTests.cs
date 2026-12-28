@@ -160,11 +160,11 @@ public sealed class SettingsValidationTests : IDisposable
 
     [Theory]
     [InlineData("{\n  \"schemaVersion\": 1,\n  \"general\": {\n    \"targetLanguage\": en\n  }\n}", 4, "general.targetLanguage")]
-    [InlineData("{\n  \"schemaVersion\": 1, // note\n}", 2, "(document)")]
-    [InlineData("{\n  \"schemaVersion\": 1,\n}", 3, "(document)")]
+    [InlineData("{\n  \"schemaVersion\": 1, // note\n}", 2, null)]
+    [InlineData("{\n  \"schemaVersion\": 1,\n}", 3, null)]
     [InlineData("{\n  \"schemaVersion\": 1,\n  \"schemaVersion\": 1\n}", 3, "schemaVersion")]
-    [InlineData("", 1, "(document)")]
-    public void Load_ReportsASyntaxError(string json, int line, string field)
+    [InlineData("", 1, null)]
+    public void Load_ReportsASyntaxError(string json, int line, string? field)
     {
         _folder.Put(json);
 

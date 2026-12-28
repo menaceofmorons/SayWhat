@@ -1,6 +1,6 @@
 using System.IO;
-using System.Runtime.ExceptionServices;
 using System.Windows.Threading;
+using SayWhat.App.Resources;
 using SayWhat.App.Startup;
 using SayWhat.Core.Settings;
 using SayWhat.Platform.Windows.LogIngest;
@@ -8,29 +8,8 @@ using SayWhat.Platform.Windows.Storage;
 
 namespace SayWhat.App.Tests;
 
-public sealed class AppStartupTests : IDisposable
+public sealed class AppStartupTests : StartupFixture
 {
-    private readonly string root = Directory.CreateTempSubdirectory("saywhat-startup-").FullName;
-    private readonly RecordingDialog dialog = new();
-    private readonly SteppingClock clock = new();
-    private readonly WindowsDataLocations locations;
-    private readonly AppStartup startup;
-
-    public AppStartupTests()
-    {
-        var localData = Path.Combine(root, "Local");
-        var documents = Path.Combine(root, "Documents");
-        locations = new WindowsDataLocations(() => localData, () => documents);
-        startup = new AppStartup(
-            locations,
-            new WindowsEveLogFolder(() => documents),
-            new FixedLanguage(),
-            dialog,
-            clock);
-    }
-
-    public void Dispose() => Directory.Delete(root, recursive: true);
-
     [Fact]
     public void FirstRun_CreatesSettingsDiagnosticsAndStateDatabase()
     {
@@ -135,7 +114,7 @@ public sealed class AppStartupTests : IDisposable
     {
         var diagnostics = startup.Start()!.Diagnostics;
 
-        var ranAfterwards = OnStaThread(() =>
+        var ranAfterwards = StaThread.Run(() =>
         {
             var dispatcher = Dispatcher.CurrentDispatcher;
             using var handlers = new UnhandledExceptions(dispatcher, diagnostics);
@@ -159,6 +138,52 @@ public sealed class AppStartupTests : IDisposable
         Assert.DoesNotContain("secret text", text);
     }
 
+    [Fact]
+    public void FailedWindowBuild_IsInTheFileAndReportsFailure()
+    {
+        var diagnostics = startup.Start()!.Diagnostics;
+        using var handlers = new UnhandledExceptions(Dispatcher.CurrentDispatcher, diagnostics);
+
+        var opened = handlers.TryOpenWindow(() => throw Thrown());
+
+        Assert.False(opened);
+        Assert.Contains("InvalidOperationException", File.ReadAllText(diagnostics.FilePath));
+    }
+
+    [Fact]
+    public void DispatcherExceptionWhileOpeningTheWindow_IsNotSwallowed()
+    {
+        var diagnostics = startup.Start()!.Diagnostics;
+
+        var opened = StaThread.Run(() =>
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            using var handlers = new UnhandledExceptions(dispatcher, diagnostics);
+            var result = handlers.TryOpenWindow(() => dispatcher.Invoke(
+                DispatcherPriority.Send,
+                new Action(() => throw new InvalidOperationException("secret text"))));
+            dispatcher.InvokeShutdown();
+            return result;
+        });
+
+        Assert.False(opened);
+        var text = File.ReadAllText(diagnostics.FilePath);
+        Assert.Contains("InvalidOperationException", text);
+        Assert.DoesNotContain("secret text", text);
+    }
+
+    [Fact]
+    public void SettingsErrorWithNoField_TakesItsTextFromTheResourceFile()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(locations.SettingsFile)!);
+        File.WriteAllText(locations.SettingsFile, "[]");
+
+        Assert.Null(startup.Start());
+
+        var (_, message) = Assert.Single(dialog.Errors);
+        Assert.Contains($"Field: {Strings.SettingsWholeFileField}", message);
+    }
+
     private static Exception Thrown()
     {
         try
@@ -177,28 +202,6 @@ public sealed class AppStartupTests : IDisposable
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
-    }
-
-    private static T OnStaThread<T>(Func<T> action)
-    {
-        T result = default!;
-        ExceptionDispatchInfo? failure = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                result = action();
-            }
-            catch (Exception exception)
-            {
-                failure = ExceptionDispatchInfo.Capture(exception);
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        failure?.Throw();
-        return result;
     }
 
     private string[] DiagnosticsFiles() =>
