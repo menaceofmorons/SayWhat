@@ -60,6 +60,6 @@ public sealed class AppStartup(
                 CultureInfo.CurrentCulture,
                 Strings.InvalidSettingsMessage,
                 exception.Line,
-                exception.Field,
+                exception.Field ?? Strings.SettingsWholeFileField,
                 locations.SettingsFile));
 }

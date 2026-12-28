@@ -6,29 +6,8 @@ using SayWhat.Platform.Windows.Storage;
 
 namespace SayWhat.App.Tests;
 
-public sealed class StartupIntegrationTests : IDisposable
+public sealed class StartupIntegrationTests : StartupFixture
 {
-    private readonly string root = Directory.CreateTempSubdirectory("saywhat-integration-").FullName;
-    private readonly RecordingDialog dialog = new();
-    private readonly SteppingClock clock = new();
-    private readonly WindowsDataLocations locations;
-    private readonly AppStartup startup;
-
-    public StartupIntegrationTests()
-    {
-        var localData = Path.Combine(root, "Local");
-        var documents = Path.Combine(root, "Documents");
-        locations = new WindowsDataLocations(() => localData, () => documents);
-        startup = new AppStartup(
-            locations,
-            new WindowsEveLogFolder(() => documents),
-            new FixedLanguage(),
-            dialog,
-            clock);
-    }
-
-    public void Dispose() => Directory.Delete(root, recursive: true);
-
     [Fact]
     public void HandEditedLogFolderAndCleanUpAge_GovernTheNextLaunch()
     {

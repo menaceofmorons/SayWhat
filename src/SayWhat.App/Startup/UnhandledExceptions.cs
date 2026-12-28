@@ -8,6 +8,7 @@ public sealed class UnhandledExceptions : IDisposable
 {
     private readonly Dispatcher dispatcher;
     private readonly DiagnosticsLog diagnostics;
+    private bool openingWindow;
 
     public UnhandledExceptions(Dispatcher dispatcher, DiagnosticsLog diagnostics)
     {
@@ -39,6 +40,25 @@ public sealed class UnhandledExceptions : IDisposable
         diagnostics.Flush();
     }
 
+    public bool TryOpenWindow(Action open)
+    {
+        openingWindow = true;
+        try
+        {
+            open();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            RecordFatal(exception);
+            return false;
+        }
+        finally
+        {
+            openingWindow = false;
+        }
+    }
+
     public void Dispose()
     {
         dispatcher.UnhandledException -= OnDispatcherException;
@@ -64,6 +84,11 @@ public sealed class UnhandledExceptions : IDisposable
 
     private void OnDispatcherException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
+        if (openingWindow)
+        {
+            return;
+        }
+
         Record(e.Exception);
         e.Handled = true;
     }

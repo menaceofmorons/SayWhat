@@ -7,8 +7,6 @@ internal sealed record SettingsMember(string Name, int Line, SettingsNode Value)
 
 internal sealed class SettingsNode
 {
-    public const string Document = "(document)";
-
     private SettingsNode(JsonValueKind kind, int line, string text = "")
     {
         Kind = kind;
@@ -41,10 +39,11 @@ internal sealed class SettingsNode
         catch (JsonException exception)
         {
             var line = (int)(exception.LineNumber ?? 0) + 1;
-            var field = parser.Path.Length == 0 ? Document : parser.Path;
-            throw new SettingsException(SettingsProblem.SyntaxError, line, field, exception);
+            throw new SettingsException(SettingsProblem.SyntaxError, line, FieldAt(parser.Path), exception);
         }
     }
+
+    public static string? FieldAt(string path) => path.Length == 0 ? null : path;
 
     public static string Child(string path, string name) => path.Length == 0 ? name : $"{path}.{name}";
 
@@ -132,7 +131,7 @@ internal sealed class SettingsNode
             }
             catch (InvalidOperationException exception)
             {
-                throw new SettingsException(SettingsProblem.SyntaxError, line, path.Length == 0 ? Document : path, exception);
+                throw new SettingsException(SettingsProblem.SyntaxError, line, FieldAt(path), exception);
             }
         }
 

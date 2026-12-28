@@ -23,4 +23,7 @@ Field: {1}
 
 File: {2}</value>
   </data>
+  <data name="SettingsWholeFileField" xml:space="preserve">
+    <value>(document)</value>
+  </data>
 </root>
