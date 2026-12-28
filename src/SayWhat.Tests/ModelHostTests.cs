@@ -182,7 +182,7 @@ public class ModelHostTests
 
         var first = f.Host.AcquireAsync("a", CancellationToken.None);
         var second = f.Host.AcquireAsync("a", CancellationToken.None);
-        await Task.Delay(50);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
         Assert.False(first.IsCompleted);
         Assert.False(second.IsCompleted);
 
@@ -250,7 +250,7 @@ public class ModelHostTests
         await cts.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
         gate.SetResult();
-        await Task.Delay(50);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
         f.Clock.Advance(TimeSpan.FromHours(1));
         f.Host.UnloadIdle();
 
@@ -293,7 +293,7 @@ public class ModelHostTests
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         f.Register("a", 100, gate);
         var pending = f.Host.AcquireAsync("a", CancellationToken.None);
-        await Task.Delay(50);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
 
         f.Dispose();
         gate.SetResult();

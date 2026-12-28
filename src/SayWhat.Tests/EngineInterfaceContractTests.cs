@@ -56,16 +56,16 @@ public class EngineInterfaceContractTests
     public async Task Prepare_ReturnsEveryOutcome()
     {
         IEngine engine = new StandInEngine();
-        Assert.IsType<PrepareResult.Ready>(await engine.Prepare("en", "ready", default));
-        var download = Assert.IsType<PrepareResult.NeedsDownload>(await engine.Prepare("en", "download", default));
+        Assert.IsType<PrepareResult.Ready>(await engine.Prepare("en", "ready", TestContext.Current.CancellationToken));
+        var download = Assert.IsType<PrepareResult.NeedsDownload>(await engine.Prepare("en", "download", TestContext.Current.CancellationToken));
         Assert.Equal(1234, download.SizeBytes);
-        Assert.IsType<PrepareResult.NoModel>(await engine.Prepare("en", "none", default));
+        Assert.IsType<PrepareResult.NoModel>(await engine.Prepare("en", "none", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Translate_WithoutUsage()
     {
-        var r = await new StandInEngine().Translate("hi", "en", "plain", default);
+        var r = await new StandInEngine().Translate("hi", "en", "plain", TestContext.Current.CancellationToken);
         Assert.True(r.IsSuccess);
         Assert.Equal("out", r.Text);
         Assert.Null(r.Usage);
@@ -75,7 +75,7 @@ public class EngineInterfaceContractTests
     [Fact]
     public async Task Translate_WithUsage()
     {
-        var r = await new StandInEngine().Translate("hi", "en", "usage", default);
+        var r = await new StandInEngine().Translate("hi", "en", "usage", TestContext.Current.CancellationToken);
         Assert.True(r.IsSuccess);
         Assert.Equal(new EngineUsage("characters", 2), r.Usage);
     }
@@ -98,7 +98,7 @@ public class EngineInterfaceContractTests
     [InlineData(EngineErrorCategory.Timeout)]
     public async Task Translate_ReportsEachErrorCategory(EngineErrorCategory category)
     {
-        var r = await new StandInEngine().Translate("hi", "en", category.ToString(), default);
+        var r = await new StandInEngine().Translate("hi", "en", category.ToString(), TestContext.Current.CancellationToken);
         Assert.False(r.IsSuccess);
         Assert.Null(r.Text);
         Assert.Equal(category, r.Error!.Category);

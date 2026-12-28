@@ -317,7 +317,7 @@ public sealed class NameProtectionTests : IDisposable
             System(30000001, code => "Amarrington"),
             System(30000002, code => "Dodixie"),
             System(30000003, code => "Rens"));
-        new SdeImporter(sde, new SdeImportOptions { MinimumShipTypes = 3, MinimumSolarSystems = 3 }).Import(database.Path);
+        new SdeImporter(sde, new SdeImportOptions { MinimumShipTypes = 3, MinimumSolarSystems = 3 }).Import(database.Path, TestContext.Current.CancellationToken);
 
         Assert.Equal("Jita ok", TermProtector.Protect("Jita ok", "en", "de", database).Text);
         Assert.Equal("Rifter ok", TermProtector.Protect("Rifter ok", "en", "fr", database).Text);

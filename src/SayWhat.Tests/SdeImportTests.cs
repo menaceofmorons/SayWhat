@@ -23,7 +23,7 @@ public sealed class SdeImportTests : IDisposable
     [InlineData(true)]
     public void Import_KeepsOnlyShipsAndEverySystem(bool gzip)
     {
-        var result = new SdeImporter(SyntheticSde.Create(gzip: gzip), small).Import(DatabasePath);
+        var result = new SdeImporter(SyntheticSde.Create(gzip: gzip), small).Import(DatabasePath, TestContext.Current.CancellationToken);
 
         Assert.Equal(new SdeImportResult("4242", 3, 24, 3, 24), result);
         var database = new ReferenceDatabase(DatabasePath);
@@ -37,12 +37,12 @@ public sealed class SdeImportTests : IDisposable
     [Fact]
     public void Import_BelowMinimumShipCount_KeepsThePreviousDatabase()
     {
-        new SdeImporter(SyntheticSde.Create(ships: 3), small).Import(DatabasePath);
+        new SdeImporter(SyntheticSde.Create(ships: 3), small).Import(DatabasePath, TestContext.Current.CancellationToken);
         var before = File.ReadAllBytes(DatabasePath);
 
         var failing = new SdeImporter(SyntheticSde.Create(ships: 2), small);
 
-        Assert.Throws<SdeImportException>(() => failing.Import(DatabasePath));
+        Assert.Throws<SdeImportException>(() => failing.Import(DatabasePath, TestContext.Current.CancellationToken));
         Assert.Equal(before, File.ReadAllBytes(DatabasePath));
         Assert.False(File.Exists(DatabasePath + ".new"));
         Assert.Equal(3, new ReferenceDatabase(DatabasePath).ShipNames("en").Count);
@@ -53,7 +53,7 @@ public sealed class SdeImportTests : IDisposable
     {
         var importer = new SdeImporter(SyntheticSde.Create(systems: 2), small);
 
-        Assert.Throws<SdeImportException>(() => importer.Import(DatabasePath));
+        Assert.Throws<SdeImportException>(() => importer.Import(DatabasePath, TestContext.Current.CancellationToken));
         Assert.False(File.Exists(DatabasePath));
     }
 
@@ -68,7 +68,7 @@ public sealed class SdeImportTests : IDisposable
 
         var importer = new SdeImporter(sde, small);
 
-        var error = Assert.Throws<SdeImportException>(() => importer.Import(DatabasePath));
+        var error = Assert.Throws<SdeImportException>(() => importer.Import(DatabasePath, TestContext.Current.CancellationToken));
         Assert.Contains("zh", error.Message);
         Assert.False(File.Exists(DatabasePath));
     }
@@ -76,12 +76,12 @@ public sealed class SdeImportTests : IDisposable
     [Fact]
     public void Import_Interrupted_KeepsThePreviousDatabaseAndLeavesNoPendingFile()
     {
-        new SdeImporter(SyntheticSde.Create(), small).Import(DatabasePath);
+        new SdeImporter(SyntheticSde.Create(), small).Import(DatabasePath, TestContext.Current.CancellationToken);
         var before = File.ReadAllBytes(DatabasePath);
         var sde = SyntheticSde.Create();
         sde.SetStream("types", () => new FaultingStream(Encoding.UTF8.GetBytes(SyntheticSde.ShipLine(700, 25, c => "x" + c) + "\n")));
 
-        var error = Assert.Throws<SdeImportException>(() => new SdeImporter(sde, small).Import(DatabasePath));
+        var error = Assert.Throws<SdeImportException>(() => new SdeImporter(sde, small).Import(DatabasePath, TestContext.Current.CancellationToken));
 
         Assert.IsType<IOException>(error.InnerException);
         Assert.Equal(before, File.ReadAllBytes(DatabasePath));
@@ -91,7 +91,7 @@ public sealed class SdeImportTests : IDisposable
     [Fact]
     public void Import_Cancelled_KeepsThePreviousDatabase()
     {
-        new SdeImporter(SyntheticSde.Create(), small).Import(DatabasePath);
+        new SdeImporter(SyntheticSde.Create(), small).Import(DatabasePath, TestContext.Current.CancellationToken);
         var before = File.ReadAllBytes(DatabasePath);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -103,9 +103,9 @@ public sealed class SdeImportTests : IDisposable
     [Fact]
     public void Import_PassingImportReplacesThePreviousDatabaseWhole()
     {
-        new SdeImporter(SyntheticSde.Create(ships: 3), small).Import(DatabasePath);
+        new SdeImporter(SyntheticSde.Create(ships: 3), small).Import(DatabasePath, TestContext.Current.CancellationToken);
 
-        new SdeImporter(SyntheticSde.Create(ships: 5), small).Import(DatabasePath);
+        new SdeImporter(SyntheticSde.Create(ships: 5), small).Import(DatabasePath, TestContext.Current.CancellationToken);
 
         Assert.Equal(5, new ReferenceDatabase(DatabasePath).ShipNames("de").Count);
     }
@@ -116,7 +116,7 @@ public sealed class SdeImportTests : IDisposable
         var sde = SyntheticSde.Create();
         sde.Set("_sde", false, "{\"key\":\"sde\"}");
 
-        Assert.Throws<SdeImportException>(() => new SdeImporter(sde, small).Import(DatabasePath));
+        Assert.Throws<SdeImportException>(() => new SdeImporter(sde, small).Import(DatabasePath, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed class SdeImportTests : IDisposable
         var probe = new MemoryProbe();
         sde.SetStream("types", () => new GeneratedLinesStream(Lines, probe));
 
-        new SdeImporter(sde, small).Import(DatabasePath);
+        new SdeImporter(sde, small).Import(DatabasePath, TestContext.Current.CancellationToken);
 
         Assert.True(probe.Samples > 3);
         Assert.True(probe.TotalBytes > 2 * GrowthLimitBytes, $"generated only {probe.TotalBytes} bytes");
@@ -191,7 +191,7 @@ public sealed class SdeImportTests : IDisposable
         Assert.SkipUnless(cache is not null, "SDE cache absent; set SAYWHAT_FETCH_TEST_SDE=1 to fetch it.");
 
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var result = new SdeImporter(new DirectorySdeSource(cache!)).Import(DatabasePath);
+        var result = new SdeImporter(new DirectorySdeSource(cache!)).Import(DatabasePath, TestContext.Current.CancellationToken);
         started.Stop();
 
         Console.WriteLine($"SDE import: {started.Elapsed.TotalSeconds:F1}s, {new FileInfo(DatabasePath).Length} bytes, version {result.SdeVersion}, ships {result.ShipTypes}, ship names {result.ShipNames}, systems {result.SolarSystems}, system names {result.SystemNames}");
