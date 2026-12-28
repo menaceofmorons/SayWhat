@@ -24,7 +24,14 @@ public class LayerDependencyTests
             ProjectReferences("SayWhat.Spike"));
     }
 
+    [Fact]
+    public void App_ReferencesCoreAndPlatform()
+    {
+        Assert.Equal(["SayWhat.Core", "SayWhat.Platform.Windows"], ProjectReferences("SayWhat.App"));
+    }
+
     [Theory]
+    [InlineData("SayWhat.App")]
     [InlineData("SayWhat.Core")]
     [InlineData("SayWhat.Engines")]
     [InlineData("SayWhat.Platform.Windows")]
@@ -43,9 +50,19 @@ public class LayerDependencyTests
     }
 
     [Fact]
-    public void Spike_HasNoPackageReference()
+    public void AppTests_ReferenceAppCoreAndPlatform()
     {
-        Assert.Empty(PackageReferences("SayWhat.Spike"));
+        Assert.Equal(
+            ["SayWhat.App", "SayWhat.Core", "SayWhat.Platform.Windows"],
+            ProjectReferences("SayWhat.App.Tests"));
+    }
+
+    [Theory]
+    [InlineData("SayWhat.App")]
+    [InlineData("SayWhat.Spike")]
+    public void Project_HasNoPackageReference(string project)
+    {
+        Assert.Empty(PackageReferences(project));
     }
 
     [Fact]
@@ -74,6 +91,14 @@ public class LayerDependencyTests
         Assert.Equal(
             ["Microsoft.NET.Test.Sdk", "xunit.runner.visualstudio", "xunit.v3"],
             PackageReferences("SayWhat.Tests"));
+    }
+
+    [Fact]
+    public void AppTests_UseOnlyTheClearedTestFramework()
+    {
+        Assert.Equal(
+            ["Microsoft.NET.Test.Sdk", "xunit.runner.visualstudio", "xunit.v3"],
+            PackageReferences("SayWhat.App.Tests"));
     }
 
     private static string[] ProjectReferences(string project) =>

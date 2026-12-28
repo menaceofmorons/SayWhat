@@ -57,15 +57,14 @@ Scopes: `wave` runs only after a merge conflict resolved by an agent or a change
 | --- | --- | --- | --- | --- |
 | build | `dotnet build src/SayWhat.sln --no-restore` | `src/SayWhat.sln` | full | `src/` |
 | format | `dotnet format whitespace src/SayWhat.sln --verify-no-changes` | `src/SayWhat.sln` | wave, full | `src/` |
-| unit-all | `dotnet test src/SayWhat.Tests/SayWhat.Tests.csproj --no-restore` | `src/SayWhat.Tests/SayWhat.Tests.csproj` | full | `src/SayWhat.Core/, src/SayWhat.Engines/, src/SayWhat.Platform.Windows/, src/SayWhat.Spike/, src/SayWhat.Tests/, global.json` |
+| unit-all | `dotnet test src/SayWhat.Tests/SayWhat.Tests.csproj --no-restore` | `src/SayWhat.Tests/SayWhat.Tests.csproj` | full | `src/SayWhat.App/, src/SayWhat.App.Tests/, src/SayWhat.Core/, src/SayWhat.Engines/, src/SayWhat.Platform.Windows/, src/SayWhat.Spike/, src/SayWhat.Tests/, src/SayWhat.sln, global.json` |
+| unit-app | `dotnet test src/SayWhat.App.Tests/SayWhat.App.Tests.csproj --no-restore` | `src/SayWhat.App.Tests/SayWhat.App.Tests.csproj` | full | `src/SayWhat.App/, src/SayWhat.App.Tests/, src/SayWhat.Core/, src/SayWhat.Platform.Windows/, global.json` |
 
 
 ## Test Data (Team Lead)
 Run before a build is handed to the Developer, so it never opens live data (`dev-testing`, Developer builds). `{build}` is the folder holding the app. An app that stores no data replaces the table with the line `none — {reason}`.
 
-| Command | Requires |
-| --- | --- |
-| `powershell -NoProfile -File scripts/refresh-test-data.ps1 "{build}"` | `scripts/refresh-test-data.ps1` |
+none — no release yet, all data is development data; script due before 1.0.0-alpha.1 (BL-038)
 
 ## Release (`#T-REL`, `#T-RS`)
 | Var | Value | Notes |
