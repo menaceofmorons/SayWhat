@@ -13,12 +13,14 @@ public sealed record LiveChannel(
 public sealed record LivePilot(string Listener, IReadOnlyList<LiveChannel> Channels);
 
 public sealed record LogWatcherOptions(
-    string SayWhatLogPrefix = "",
+    string SayWhatLogPrefix = LogWatcher.DefaultSayWhatLogPrefix,
     TimeSpan? PollInterval = null,
     bool UseFileNotifications = true);
 
 public sealed partial class LogWatcher : IDisposable
 {
+    public const string DefaultSayWhatLogPrefix = "SayWhat_";
+
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(250);
 
     private const string LocalChannelIdPrefix = "local";
@@ -43,23 +45,18 @@ public sealed partial class LogWatcher : IDisposable
 
     public IReadOnlyList<LivePilot> ListLivePilots()
     {
-        var newest = ScanNewestPerPilotAndChannel();
         var pilots = new List<LivePilot>();
 
-        foreach (var byPilot in newest.GroupBy(e => e.Header.Listener, StringComparer.OrdinalIgnoreCase))
+        foreach (var files in LogFilesByCharacter())
         {
-            var local = byPilot
-                .Where(e => IsLocal(e.Header))
-                .OrderByDescending(SortKey)
-                .FirstOrDefault();
-
+            var (entries, local) = ReadCurrentSession(files);
             if (local is null || probe.Probe(local.Path) != LogLockState.Held)
             {
                 continue;
             }
 
-            var channels = byPilot
-                .Where(e => e == local || StartedWithinSession(e, local))
+            var channels = entries
+                .DistinctBy(e => e.Header.ChannelId, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(e => e.Header.ChannelName, StringComparer.OrdinalIgnoreCase)
                 .Select(e => new LiveChannel(
                     e.Header.Listener,
@@ -70,19 +67,19 @@ public sealed partial class LogWatcher : IDisposable
                     e.Header.SessionStartUtc))
                 .ToList();
 
-            pilots.Add(new LivePilot(byPilot.Key, channels));
+            pilots.Add(new LivePilot(local.Header.Listener, channels));
         }
 
-        return pilots;
+        return pilots.OrderBy(p => p.Listener, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public void Follow(LiveChannel channel)
+    public void Follow(LiveChannel channel, Action<long>? beforeFirstRead = null)
     {
         Stop();
         var started = new Tail(channel, probe, options, OnLines, OnSessionEnded);
         try
         {
-            started.Start();
+            started.Start(beforeFirstRead);
         }
         catch
         {
@@ -141,64 +138,73 @@ public sealed partial class LogWatcher : IDisposable
     private static bool IsLocal(LogHeader header) =>
         header.ChannelId.StartsWith(LocalChannelIdPrefix, StringComparison.OrdinalIgnoreCase);
 
-    private static bool StartedWithinSession(Entry entry, Entry local) =>
-        entry.Header.SessionStartUtc is { } start
-        && local.Header.SessionStartUtc is { } localStart
-        && start >= localStart;
-
-    private static DateTimeOffset SortKey(Entry entry) =>
-        entry.Header.SessionStartUtc ?? new DateTimeOffset(File.GetLastWriteTimeUtc(entry.Path), TimeSpan.Zero);
-
-    private List<Entry> ScanNewestPerPilotAndChannel()
+    private List<List<LogFile>> LogFilesByCharacter()
     {
-        var entries = new List<Entry>();
-        if (!Directory.Exists(folder.Path))
+        var byCharacter = new Dictionary<string, List<LogFile>>(StringComparer.Ordinal);
+        try
         {
-            return entries;
-        }
-
-        foreach (var path in NewestPerNameKey(Directory.EnumerateFiles(folder.Path, "*.txt").Where(p => !IsSayWhatFile(p))))
-        {
-            var header = TryReadHeader(path);
-            if (header is not null)
+            if (!Directory.Exists(folder.Path))
             {
-                entries.Add(new Entry(path, header));
+                return [];
+            }
+
+            foreach (var path in Directory.EnumerateFiles(folder.Path, "*.txt"))
+            {
+                var match = FileNamePattern().Match(Path.GetFileName(path));
+                if (!match.Success || IsSayWhatFile(path))
+                {
+                    continue;
+                }
+
+                var character = match.Groups["id"].Value;
+                if (!byCharacter.TryGetValue(character, out var files))
+                {
+                    byCharacter[character] = files = [];
+                }
+
+                files.Add(new LogFile(path, match.Groups["stamp"].Value));
             }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return [];
+        }
 
-        return entries
-            .GroupBy(e => (Listener: e.Header.Listener.ToUpperInvariant(), Channel: e.Header.ChannelId.ToUpperInvariant()))
-            .Select(g => g.OrderByDescending(SortKey).First())
-            .ToList();
+        return [.. byCharacter.Values];
     }
 
-    private static IEnumerable<string> NewestPerNameKey(IEnumerable<string> paths)
+    private static (List<Entry> Entries, Entry? Local) ReadCurrentSession(List<LogFile> files)
     {
-        var newest = new Dictionary<(string Channel, string Pilot), (string Stamp, string Path)>();
-        foreach (var path in paths)
+        var entries = new List<Entry>();
+        Entry? local = null;
+        var localStamp = string.Empty;
+
+        foreach (var file in files.OrderByDescending(f => f.Stamp, StringComparer.Ordinal))
         {
-            var match = FileNamePattern().Match(Path.GetFileName(path));
-            if (!match.Success)
+            if (local is not null && string.CompareOrdinal(file.Stamp, localStamp) < 0)
             {
-                yield return path;
+                break;
+            }
+
+            var header = TryReadHeader(file.Path);
+            if (header is null)
+            {
                 continue;
             }
 
-            var key = (match.Groups["channel"].Value.ToUpperInvariant(), match.Groups["id"].Value);
-            var stamp = match.Groups["date"].Value + match.Groups["time"].Value;
-            if (!newest.TryGetValue(key, out var current) || string.CompareOrdinal(stamp, current.Stamp) > 0)
+            var entry = new Entry(file.Path, header);
+            entries.Add(entry);
+            if (local is null && IsLocal(header))
             {
-                newest[key] = (stamp, path);
+                local = entry;
+                localStamp = file.Stamp;
             }
         }
 
-        foreach (var (_, path) in newest.Values)
-        {
-            yield return path;
-        }
+        return (entries, local);
     }
 
-    [GeneratedRegex(@"^(?<channel>.+)_(?<date>\d{8})_(?<time>\d{6})(?:_(?<id>\d+))?\.txt$")]
+    [GeneratedRegex(@"^.+_(?<stamp>\d{8}_\d{6})_(?<id>\d+)\.txt$")]
     private static partial Regex FileNamePattern();
 
     private bool IsSayWhatFile(string path) =>
@@ -228,6 +234,8 @@ public sealed partial class LogWatcher : IDisposable
             return null;
         }
     }
+
+    private sealed record LogFile(string Path, string Stamp);
 
     private sealed record Entry(string Path, LogHeader Header);
 
@@ -263,7 +271,7 @@ public sealed partial class LogWatcher : IDisposable
             this.onSessionEnded = onSessionEnded;
         }
 
-        public void Start()
+        public void Start(Action<long>? beforeFirstRead)
         {
             try
             {
@@ -278,6 +286,7 @@ public sealed partial class LogWatcher : IDisposable
                     StartWatcher();
                 }
 
+                beforeFirstRead?.Invoke(position);
                 loop = Task.Run(RunAsync);
             }
             catch
