@@ -23,7 +23,7 @@ metadata:
 - `dotnet format whitespace --verify-no-changes` on the solution can exceed 2 minutes in a OneDrive worktree; run it in the background. (WS-1.4)
 - After writing files by hand, run `dotnet format whitespace` (not `--verify-no-changes`) to apply the repo line-ending style. (WS-1.4)
 - Opt-in live tests use xunit.v3 `Assert.SkipUnless(condition, reason)` with the git-ignored `src/SayWhat.Tests/.model-cache/` via `ModelTestCache.cs`. (WS-1.4)
-- WPF XAML `{x:Static}` on an MSBuild-generated resx class (`StronglyTypedLanguage`) fails the build (CS0234 in the `_wpftmp` project); set such text in code-behind. (WS-2.1)
+- WPF XAML `{x:Static}` on an MSBuild-generated resx class (`StronglyTypedLanguage`) fails the build (CS0234 in the `_wpftmp` project), and so does `{x:Static}` on any type of the app's own assembly; set such values in code-behind. (WS-2.1, WS-2.2)
 - `UseWPF` projects get no implicit `System.IO` using; add `using System.IO;`. (WS-2.1)
 - A `Dispatcher.UnhandledException` handler that sets `Handled` can swallow a failure inside `Window.Show()`; do not mark exceptions handled while a window is opening. (WS-2.1)
 - WPF `ResourceDictionary` files load in tests with no `Application` through `Application.LoadComponent(new Uri("/SayWhat;component/...", UriKind.Relative))`. (WS-2.2)
