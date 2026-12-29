@@ -28,6 +28,7 @@ metadata:
 - A `Dispatcher.UnhandledException` handler that sets `Handled` can swallow a failure inside `Window.Show()`; do not mark exceptions handled while a window is opening. (WS-2.1)
 - WPF `ResourceDictionary` files load in tests with no `Application` through `Application.LoadComponent(new Uri("/SayWhat;component/...", UriKind.Relative))`. (WS-2.2)
 - WPF dialogs can be tested without showing them: construct on an STA thread, read controls with `FindName`, click with `RaiseEvent`; `Close()` still raises `Closed`. (WS-2.2)
+- Tests that `Show()` a window with `WindowChrome` must not run in parallel with other window tests ("concurrent update" from WPF shared state): put them in a collection with `DisableParallelization = true`. (WS-2.2)
 
 ### Conventions
 - xUnit v3 test projects declare `<Using Include="Xunit" />`; no `xunit3` template is installed, so create test projects by hand. (WS-1.1)
