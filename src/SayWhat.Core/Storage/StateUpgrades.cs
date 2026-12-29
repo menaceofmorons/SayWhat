@@ -9,5 +9,34 @@ internal static class StateUpgrades
     public static IReadOnlyList<StateUpgrade> Steps { get; } =
     [
         static (_, _) => { },
+        AddModelTables,
     ];
+
+    private static void AddModelTables(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            """
+            CREATE TABLE model_item (
+                item_id TEXT NOT NULL PRIMARY KEY,
+                kind TEXT NOT NULL,
+                source_language TEXT,
+                target_language TEXT,
+                size INTEGER NOT NULL,
+                last_used TEXT NOT NULL,
+                file_name TEXT NOT NULL
+            );
+            CREATE TABLE download_state (
+                item_id TEXT NOT NULL,
+                source TEXT NOT NULL,
+                bytes_received INTEGER NOT NULL,
+                total_size INTEGER,
+                last_failed_at TEXT,
+                entity_tag TEXT,
+                PRIMARY KEY (item_id, source)
+            );
+            """;
+        command.ExecuteNonQuery();
+    }
 }

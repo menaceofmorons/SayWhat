@@ -18,13 +18,13 @@ public sealed class StateDatabaseTests : IDisposable
     public void Dispose() => Directory.Delete(root, recursive: true);
 
     [Fact]
-    public void Open_CreatesTheDatabaseAtSchemaVersionOne()
+    public void Open_CreatesTheDatabaseAtTheLatestSchemaVersion()
     {
         var database = StateDatabase.Open(DatabasePath);
 
         Assert.True(File.Exists(DatabasePath));
-        Assert.Equal(1, Scalar(database, "PRAGMA user_version;"));
-        Assert.Equal(0, Scalar(database, "SELECT COUNT(*) FROM sqlite_master;"));
+        Assert.Equal(StateUpgrades.Steps.Count, Scalar(database, "PRAGMA user_version;"));
+        Assert.Equal(2, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table';"));
     }
 
     [Fact]
