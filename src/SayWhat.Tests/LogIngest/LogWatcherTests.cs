@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
+using SayWhat.Core.Diagnostics;
 using SayWhat.Core.LogIngest;
 
 namespace SayWhat.Tests.LogIngest;
@@ -217,6 +220,40 @@ public sealed class LogWatcherTests : IDisposable
         var w = new LogWatcher(new FakeEveLogFolder(Path.Combine(dir, "absent")), probe);
 
         Assert.Empty(w.ListLivePilots());
+    }
+
+    [Fact]
+    public void UnlistableFolder_GivesEmptyList_AndRecordsTheErrorType()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Denies folder listing through a Windows access rule.");
+            return;
+        }
+
+        var chatLogs = Directory.CreateDirectory(Path.Combine(dir, "chatlogs"));
+        var diagnostics = new DiagnosticsLog(Path.Combine(dir, "diagnostics"), TimeSpan.FromDays(1));
+        using var watcher = new LogWatcher(new FakeEveLogFolder(chatLogs.FullName), probe, diagnostics: diagnostics);
+        var deny = new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!,
+            FileSystemRights.ListDirectory,
+            AccessControlType.Deny);
+        var security = chatLogs.GetAccessControl();
+        security.AddAccessRule(deny);
+        chatLogs.SetAccessControl(security);
+        try
+        {
+            Assert.Empty(watcher.ListLivePilots());
+        }
+        finally
+        {
+            security.RemoveAccessRule(deny);
+            chatLogs.SetAccessControl(security);
+        }
+
+        diagnostics.Flush();
+        var entry = Assert.Single(File.ReadAllLines(diagnostics.FilePath));
+        Assert.EndsWith("LogWatcher: UnauthorizedAccessException", entry);
     }
 
     [Fact]

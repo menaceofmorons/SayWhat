@@ -174,6 +174,7 @@ public sealed partial class LogWatcher : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            diagnostics?.RecordError(nameof(LogWatcher), ex.GetType().Name);
             return [];
         }
 
