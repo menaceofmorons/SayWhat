@@ -97,6 +97,20 @@ public sealed class ReferenceDatabase
 
     private List<T> Query<T>(string sql, Action<SqliteCommand> bind, Func<SqliteDataReader, T> read)
     {
+        var gate = ReferenceFileGate.For(Path);
+        gate.EnterReadLock();
+        try
+        {
+            return Rows(sql, bind, read);
+        }
+        finally
+        {
+            gate.ExitReadLock();
+        }
+    }
+
+    private List<T> Rows<T>(string sql, Action<SqliteCommand> bind, Func<SqliteDataReader, T> read)
+    {
         using var connection = ReferenceSchema.Open(Path, SqliteOpenMode.ReadOnly);
         using var command = connection.CreateCommand();
         command.CommandText = sql;

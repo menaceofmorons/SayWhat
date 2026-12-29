@@ -23,6 +23,41 @@ public sealed class SdeImporter
 
     public SdeImportResult Import(string databasePath, CancellationToken cancellationToken = default)
     {
+        var result = Prepare(databasePath, cancellationToken);
+        try
+        {
+            Swap(databasePath);
+        }
+        catch (Exception exception)
+        {
+            throw Kept(exception);
+        }
+
+        return result;
+    }
+
+    internal static void Swap(string databasePath)
+    {
+        var pendingPath = databasePath + PendingSuffix;
+        var gate = ReferenceFileGate.For(databasePath);
+        gate.EnterWriteLock();
+        try
+        {
+            File.Move(pendingPath, databasePath, overwrite: true);
+        }
+        catch
+        {
+            DeleteIfPresent(pendingPath);
+            throw;
+        }
+        finally
+        {
+            gate.ExitWriteLock();
+        }
+    }
+
+    internal SdeImportResult Prepare(string databasePath, CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         var pendingPath = databasePath + PendingSuffix;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
@@ -32,7 +67,6 @@ public sealed class SdeImporter
         {
             var result = Build(pendingPath, cancellationToken);
             FlushToDisk(pendingPath);
-            File.Move(pendingPath, databasePath, overwrite: true);
             return result;
         }
         catch (Exception exception)
@@ -43,9 +77,12 @@ public sealed class SdeImporter
                 throw;
             }
 
-            throw new SdeImportException("The SDE import failed; the previous reference database is kept.", exception);
+            throw Kept(exception);
         }
     }
+
+    private static SdeImportException Kept(Exception inner) =>
+        new("The SDE import failed; the previous reference database is kept.", inner);
 
     private SdeImportResult Build(string pendingPath, CancellationToken cancellationToken)
     {
