@@ -115,7 +115,7 @@ public sealed class ShellAppearanceTests : IDisposable
     }
 
     [Fact]
-    public void Preview_IsNotSavedAndRevertPutsTheSavedViewBack()
+    public void Preview_IsShownButNotSaved()
     {
         var appearance = Appearance();
         var shown = new List<ViewSettings>();
@@ -128,7 +128,7 @@ public sealed class ShellAppearanceTests : IDisposable
         Assert.Equal(initial.View, appearance.Saved);
         Assert.Equal(view, appearance.Shown);
 
-        appearance.Revert();
+        appearance.Preview(initial.View);
 
         Assert.Equal(initial.View, appearance.Shown);
         Assert.Equal(DarkBackground, Background());

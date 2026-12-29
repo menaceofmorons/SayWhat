@@ -64,8 +64,14 @@ public partial class MainWindow : System.Windows.Window
         }
     }
 
-    private void ChangeTextSize(Func<int, int> step) =>
-        appearance.Apply(appearance.Shown with { TextSizePercent = step(appearance.Shown.TextSizePercent) });
+    private void ChangeTextSize(Func<int, int> step)
+    {
+        var percent = step(appearance.Shown.TextSizePercent);
+        if (percent != appearance.Shown.TextSizePercent)
+        {
+            appearance.Apply(appearance.Shown with { TextSizePercent = percent });
+        }
+    }
 
     private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
