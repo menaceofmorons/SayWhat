@@ -1,8 +1,11 @@
+using System.Text;
+using SayWhat.Core.Diagnostics;
 using SayWhat.Core.LogIngest;
+using SayWhat.Tests.LogIngest;
 
 namespace SayWhat.Tests;
 
-public class LogLineParserTests
+public sealed class LogLineParserTests : IDisposable
 {
     private const string Rule = "---------------------------------------------------------------";
 
@@ -25,6 +28,14 @@ public class LogLineParserTests
         "  Sitzung gestartet: 2026.11.23 10:00:00",
         Rule,
     ];
+
+    private const string LogName = "Local_20261123_100000_111.txt";
+
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
+
+    private readonly string dir = Directory.CreateTempSubdirectory("saywhat-parser-").FullName;
+
+    public void Dispose() => Directory.Delete(dir, recursive: true);
 
     private static List<DecodedLine> Decode(IEnumerable<string> lines) =>
         lines.Select((t, i) => new DecodedLine(t, i * 100L)).ToList();
@@ -202,5 +213,237 @@ public class LogLineParserTests
         var names = typeof(ParsedLine).GetProperties().Select(p => p.Name).Order().ToList();
 
         Assert.Equal(["Kind", "LineId", "Speaker", "Text", "TimestampText", "TimestampUtc"], names);
+    }
+
+    public static TheoryData<string, string> EncodingsAndLanguages()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var encoding in new[] { "utf8", "utf8bom", "utf16le" })
+        {
+            foreach (var language in ClientLanguages.Keys)
+            {
+                data.Add(encoding, language);
+            }
+        }
+
+        return data;
+    }
+
+    private static readonly Dictionary<string, (string[] Labels, string Colon, string Channel, string Pilot, string Text)> ClientLanguages = new()
+    {
+        ["en"] = (["Channel ID", "Channel Name", "Listener", "Session started"], ":", "Local", "Pilot One", "hello there"),
+        ["de"] = (["Kanal-ID", "Kanalname", "Zuhörer", "Sitzung gestartet"], ":", "Lokal", "Jörg Müller", "Grüße aus Jita"),
+        ["fr"] = (["ID du canal", "Nom du canal", "Auditeur", "Session commencée"], " :", "Local", "Éloïse", "ça va très bien"),
+        ["es"] = (["ID del canal", "Nombre del canal", "Oyente", "Sesión iniciada"], ":", "Local", "Señor Núñez", "¿qué tal?"),
+        ["ru"] = (["ID канала", "Название канала", "Слушатель", "Сеанс начат"], ":", "Локальный", "Иван Петров", "всем привет"),
+        ["ja"] = (["チャンネルID", "チャンネル名", "リスナー", "セッション開始"], "：", "ローカル", "山田太郎", "こんにちは"),
+        ["zh"] = (["频道ID", "频道名称", "收听者", "会话开始"], "：", "本地", "张伟", "大家好"),
+        ["ko"] = (["채널 ID", "채널 이름", "청취자", "세션 시작"], ":", "지역", "김민수", "안녕하세요"),
+    };
+
+    private static byte[] Encode(string text, string encodingName) => encodingName switch
+    {
+        "utf16le" => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(text)],
+        "utf8bom" => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(text)],
+        _ => Encoding.UTF8.GetBytes(text),
+    };
+
+    [Theory]
+    [MemberData(nameof(EncodingsAndLanguages))]
+    public void SyntheticLog_InEveryEncodingAndClientLanguage_ParsesWithoutWarning(string encodingName, string language)
+    {
+        var (labels, colon, channel, pilot, text) = ClientLanguages[language];
+        string[] log =
+        [
+            "", "", "", "",
+            "        " + Rule,
+            "",
+            $"          {labels[0]}{colon}      local_111",
+            $"          {labels[1]}{colon}    {channel}",
+            $"          {labels[2]}{colon}        {pilot}",
+            $"          {labels[3]}{colon} 2026.11.23 10:00:00",
+            "        " + Rule,
+            "",
+            $"\uFEFF[ 2026.11.23 10:00:01 ] EVE System > {text}",
+            $"\uFEFF[ 2026.11.23 10:00:02 ] {pilot} > {text}",
+            $"\uFEFF[ 2026.11.23 10:00:03 ] Other {pilot} > {text}",
+        ];
+        var bytes = Encode(string.Join("\r\n", log) + "\r\n", encodingName);
+        var encoding = LogTextDecoder.DetectEncoding(bytes);
+        var parser = new LogLineParser(fileName: LogName);
+
+        var result = parser.Parse(LogTextDecoder.ReadCompleteLines(bytes, encoding.PreambleLength, encoding).Lines);
+
+        Assert.Empty(result.Warnings);
+        Assert.Equal(
+            new LogHeader("local_111", channel, pilot, "2026.11.23 10:00:00", new DateTimeOffset(2026, 11, 23, 10, 0, 0, TimeSpan.Zero)),
+            parser.Header);
+        Assert.Equal([LineKind.SystemMessage, LineKind.OwnLine, LineKind.OtherPilot], result.Lines.Select(l => l.Kind));
+        Assert.All(result.Lines, l => Assert.Equal(text, l.Text));
+    }
+
+    [Theory]
+    [InlineData("\uFEFF[ not a stamp ] A > b", "[ not a stamp ] A > b")]
+    [InlineData("continuation text", "continuation text")]
+    public void Warning_CarriesFileNameLineNumberAndRawText(string raw, string expectedRaw)
+    {
+        var parser = new LogLineParser(fileName: LogName);
+        parser.Parse(Decode(EnglishHeader));
+
+        var result = parser.Parse(Decode(["", raw]));
+
+        var warning = Assert.Single(result.Warnings);
+        Assert.Equal(LogName, warning.FileName);
+        Assert.Equal(EnglishHeader.Length + 2, warning.LineNumber);
+        Assert.Equal(expectedRaw, warning.RawText);
+    }
+
+    [Fact]
+    public void ResumeAt_NumbersTheNextLineAsGiven()
+    {
+        var parser = new LogLineParser(fileName: LogName);
+        parser.Parse(Decode(EnglishHeader));
+        parser.ResumeAt(120);
+
+        var result = parser.Parse(Decode(["junk", "junk"]));
+
+        Assert.Equal([120, 121], result.Warnings.Select(w => w.LineNumber!.Value));
+    }
+
+    [Fact]
+    public void UnreadableHeaderWarning_CarriesFileNameAndLineNumber()
+    {
+        var result = Run(["no header at all"], new LogLineParser(fileName: LogName));
+
+        var warning = Assert.Single(result.Warnings);
+        Assert.Equal((LogName, 1, "no header at all"), (warning.FileName, warning.LineNumber!.Value, warning.RawText));
+    }
+
+    [Theory]
+    [InlineData("utf8")]
+    [InlineData("utf16le")]
+    public void UnparseableLines_AreRecordedWithoutSpeakerNamesOrParsedText(string encodingName)
+    {
+        var path = WriteLog(encodingName, EnglishHeader, "[ 2026.11.23 10:00:01 ] Backlog Speaker > backlog words", "");
+        var diagnostics = Diagnostics();
+        var warnings = new List<ParseWarning>();
+        var lines = new List<ParsedLine>();
+        var raised = 0;
+        diagnostics.UnreadableLinesRecorded += () => Interlocked.Increment(ref raised);
+        using var watcher = Watcher(diagnostics);
+        using var ingest = new SessionIngest(watcher, Channel(path), lines.Add, warnings.Add, diagnostics);
+        ingest.Start();
+
+        const string noMarker = "Hidden Speaker without marker";
+        string[] tail =
+        [
+            "[ 2026.11.23 10:00:02 ] Parsed Speaker > parsed words",
+            "",
+            "\uFEFF[ not a stamp ] Broken Speaker > broken words",
+            noMarker,
+        ];
+        using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+        {
+            var encoding = encodingName == "utf16le" ? Encoding.Unicode : new UTF8Encoding(false);
+            stream.Write(encoding.GetBytes(string.Join("\r\n", tail) + "\r\n"));
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref raised) == 2, Wait), "lines were not recorded");
+        ingest.Dispose();
+
+        var firstTailed = EnglishHeader.Length + 3;
+        var recorded = Recorded(diagnostics);
+        Assert.Equal(2, recorded.Length);
+        Assert.EndsWith($"Unreadable line, {LogName} line {firstTailed + 2}: broken words", recorded[0]);
+        Assert.EndsWith($"Unreadable line, {LogName} line {firstTailed + 3}, length {noMarker.Length}", recorded[1]);
+        var file = File.ReadAllText(diagnostics.FilePath);
+        Assert.All(["Speaker", "parsed words", "backlog words", "Pilot One"], secret => Assert.DoesNotContain(secret, file));
+        Assert.Equal(3, lines.Count);
+        Assert.Equal(2, warnings.Count);
+    }
+
+    [Fact]
+    public void UnreadableHeaderAtSessionStart_IsWarnedAndRecordedByFileName()
+    {
+        var path = WriteLog("utf8", ["Secret Speaker > secret words"]);
+        var diagnostics = Diagnostics();
+        var warnings = new List<ParseWarning>();
+        using var watcher = Watcher(diagnostics);
+        using var ingest = new SessionIngest(watcher, Channel(path), _ => { }, warnings.Add, diagnostics);
+
+        ingest.Start();
+
+        Assert.Equal(ParseWarningKind.HeaderUnreadable, Assert.Single(warnings).Kind);
+        Assert.EndsWith($"SessionIngest: HeaderUnreadable, {LogName} line 1", Assert.Single(Recorded(diagnostics)));
+    }
+
+    [Fact]
+    public void FileThatCannotBeOpenedAtSessionStart_IsWarnedAndRecordedByFileName()
+    {
+        var path = WriteLog("utf8", EnglishHeader);
+        var diagnostics = Diagnostics();
+        var warnings = new List<ParseWarning>();
+        using var watcher = Watcher(diagnostics);
+        using var ingest = new SessionIngest(watcher, Channel(path), _ => { }, warnings.Add, diagnostics);
+        using var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        ingest.Start();
+
+        var warning = Assert.Single(warnings);
+        Assert.Equal((ParseWarningKind.HeaderUnreadable, LogName), (warning.Kind, warning.FileName));
+        Assert.EndsWith($"SessionIngest: IOException, {LogName}", Assert.Single(Recorded(diagnostics)));
+    }
+
+    [Fact]
+    public void Listing_RecordsAFileThatCannotBeOpened()
+    {
+        var path = WriteLog("utf8", EnglishHeader);
+        var diagnostics = Diagnostics();
+        using var watcher = Watcher(diagnostics);
+        using var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        watcher.ListLivePilots();
+
+        Assert.EndsWith($"LogWatcher: IOException, {LogName}", Assert.Single(Recorded(diagnostics)));
+    }
+
+    [Theory]
+    [InlineData("Secret Speaker > secret words", 1)]
+    [InlineData("", 0)]
+    public void Listing_RecordsAnUnreadableHeaderByFileNameOnly(string content, int entries)
+    {
+        WriteLog("utf8", [content]);
+        var diagnostics = Diagnostics();
+        using var watcher = Watcher(diagnostics);
+
+        watcher.ListLivePilots();
+
+        var recorded = Recorded(diagnostics);
+        Assert.Equal(entries, recorded.Length);
+        Assert.All(recorded, entry => Assert.EndsWith($"LogWatcher: HeaderUnreadable, {LogName}", entry));
+    }
+
+    private string WriteLog(string encodingName, string[] lines, params string[] more)
+    {
+        var path = Path.Combine(dir, LogName);
+        File.WriteAllBytes(path, Encode(string.Join("\r\n", [.. lines, .. more]) + "\r\n", encodingName));
+        return path;
+    }
+
+    private DiagnosticsLog Diagnostics() => new(Path.Combine(dir, "diagnostics"), TimeSpan.FromDays(1));
+
+    private LogWatcher Watcher(DiagnosticsLog diagnostics) =>
+        new(
+            new FakeEveLogFolder(dir),
+            new FakeLogLockProbe(),
+            new LogWatcherOptions(PollInterval: TimeSpan.FromMilliseconds(20), UseFileNotifications: false),
+            diagnostics);
+
+    private static LiveChannel Channel(string path) => new("Pilot One", "local", "Local", path, path, null);
+
+    private static string[] Recorded(DiagnosticsLog diagnostics)
+    {
+        diagnostics.Flush();
+        return File.ReadAllLines(diagnostics.FilePath);
     }
 }

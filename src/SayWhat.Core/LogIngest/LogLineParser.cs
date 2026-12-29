@@ -10,21 +10,30 @@ public sealed partial class LogLineParser
     private const char ByteOrderMarkChar = '\uFEFF';
     private const int HeaderFieldCount = 4;
     private const int MaxHeaderLines = HeaderFieldCount + 4;
+    private static readonly char[] FieldSeparators = [':', '\uFF1A'];
     private static readonly string[] TimestampFormats = ["yyyy.MM.dd HH:mm:ss"];
 
     private readonly HashSet<string> systemSenders;
     private readonly IReadOnlySet<string> solarSystems;
+    private readonly string fileName;
     private readonly List<string> headerLines = [];
     private HeaderState headerState = HeaderState.Awaiting;
     private int sequence;
+    private int lineNumber;
 
-    public LogLineParser(IEnumerable<string>? systemSenderNames = null, IReadOnlySet<string>? knownSolarSystems = null)
+    public LogLineParser(
+        IEnumerable<string>? systemSenderNames = null,
+        IReadOnlySet<string>? knownSolarSystems = null,
+        string fileName = "")
     {
+        this.fileName = fileName;
         systemSenders = new HashSet<string>(systemSenderNames ?? [SeedSystemSender], StringComparer.OrdinalIgnoreCase);
         solarSystems = knownSolarSystems ?? new HashSet<string>();
     }
 
     public LogHeader? Header { get; private set; }
+
+    public void ResumeAt(int nextLineNumber) => lineNumber = nextLineNumber - 1;
 
     public ParseResult Parse(IEnumerable<DecodedLine> decodedLines)
     {
@@ -34,6 +43,7 @@ public sealed partial class LogLineParser
 
         foreach (var decoded in decodedLines)
         {
+            lineNumber++;
             if (headerState == HeaderState.Awaiting)
             {
                 ConsumeHeaderLine(decoded.Text, warnings);
@@ -54,7 +64,12 @@ public sealed partial class LogLineParser
             {
                 if (headerState == HeaderState.Ready)
                 {
-                    warnings.Add(new ParseWarning(line.LineId, ParseWarningKind.LineUnparseable));
+                    warnings.Add(new ParseWarning(
+                        line.LineId,
+                        ParseWarningKind.LineUnparseable,
+                        fileName,
+                        lineNumber,
+                        line.Text.TrimStart(ByteOrderMarkChar)));
                 }
             }
             else if (line.Kind == LineKind.SystemMessage && TryFindSolarSystem(line.Text, out var system))
@@ -79,23 +94,23 @@ public sealed partial class LogLineParser
 
         if (headerLines.Count == 1 && !isSeparator)
         {
-            FailHeader(warnings);
+            FailHeader(text, warnings);
             return;
         }
 
         if (headerLines.Count > 1 && isSeparator)
         {
-            CompleteHeader(warnings);
+            CompleteHeader(text, warnings);
             return;
         }
 
         if (headerLines.Count >= MaxHeaderLines)
         {
-            FailHeader(warnings);
+            FailHeader(text, warnings);
         }
     }
 
-    private void CompleteHeader(List<ParseWarning> warnings)
+    private void CompleteHeader(string closingLine, List<ParseWarning> warnings)
     {
         var values = headerLines
             .Skip(1)
@@ -105,7 +120,7 @@ public sealed partial class LogLineParser
 
         if (values.Count < HeaderFieldCount || values.Take(HeaderFieldCount).Any(v => v is null))
         {
-            FailHeader(warnings);
+            FailHeader(closingLine, warnings);
             return;
         }
 
@@ -114,15 +129,15 @@ public sealed partial class LogLineParser
         headerState = HeaderState.Ready;
     }
 
-    private void FailHeader(List<ParseWarning> warnings)
+    private void FailHeader(string failingLine, List<ParseWarning> warnings)
     {
         headerState = HeaderState.Failed;
-        warnings.Add(new ParseWarning(null, ParseWarningKind.HeaderUnreadable));
+        warnings.Add(new ParseWarning(null, ParseWarningKind.HeaderUnreadable, fileName, lineNumber, failingLine));
     }
 
     private static string? FieldValue(string line)
     {
-        var colon = line.IndexOf(':');
+        var colon = line.IndexOfAny(FieldSeparators);
         return colon < 0 ? null : line[(colon + 1)..].Trim();
     }
 

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SayWhat.Core.Diagnostics;
 
 namespace SayWhat.Core.LogIngest;
 
@@ -29,11 +30,17 @@ public sealed partial class LogWatcher : IDisposable
     private readonly IEveLogFolder folder;
     private readonly ILogLockProbe probe;
     private readonly LogWatcherOptions options;
+    private readonly DiagnosticsLog? diagnostics;
     private readonly object gate = new();
     private Tail? tail;
 
-    public LogWatcher(IEveLogFolder folder, ILogLockProbe probe, LogWatcherOptions? options = null)
+    public LogWatcher(
+        IEveLogFolder folder,
+        ILogLockProbe probe,
+        LogWatcherOptions? options = null,
+        DiagnosticsLog? diagnostics = null)
     {
+        this.diagnostics = diagnostics;
         this.folder = folder;
         this.probe = probe;
         this.options = options ?? new LogWatcherOptions();
@@ -173,7 +180,7 @@ public sealed partial class LogWatcher : IDisposable
         return [.. byCharacter.Values];
     }
 
-    private static (List<Entry> Entries, Entry? Local) ReadCurrentSession(List<LogFile> files)
+    private (List<Entry> Entries, Entry? Local) ReadCurrentSession(List<LogFile> files)
     {
         var entries = new List<Entry>();
         Entry? local = null;
@@ -211,7 +218,7 @@ public sealed partial class LogWatcher : IDisposable
         options.SayWhatLogPrefix.Length > 0
         && Path.GetFileName(path).StartsWith(options.SayWhatLogPrefix, StringComparison.OrdinalIgnoreCase);
 
-    private static LogHeader? TryReadHeader(string path)
+    private LogHeader? TryReadHeader(string path)
     {
         try
         {
@@ -221,19 +228,24 @@ public sealed partial class LogWatcher : IDisposable
             var bytes = buffer[..read];
             var encoding = LogTextDecoder.DetectEncoding(bytes);
             var chunk = LogTextDecoder.ReadCompleteLines(bytes, encoding.PreambleLength, encoding);
-            var parser = new LogLineParser();
-            parser.Parse(chunk.Lines);
+            var parser = new LogLineParser(fileName: Path.GetFileName(path));
+            var warnings = parser.Parse(chunk.Lines).Warnings;
+            if (parser.Header is null && (warnings.Count > 0 || read == HeaderReadBytes))
+            {
+                RecordUnreadableFile(path, nameof(ParseWarningKind.HeaderUnreadable));
+            }
+
             return parser.Header;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
-        {
+            RecordUnreadableFile(path, ex.GetType().Name);
             return null;
         }
     }
+
+    private void RecordUnreadableFile(string path, string errorType) =>
+        diagnostics?.RecordError(nameof(LogWatcher), errorType, fileName: path);
 
     private sealed record LogFile(string Path, string Stamp);
 
