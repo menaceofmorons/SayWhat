@@ -146,7 +146,7 @@ public sealed class SessionIngestTests : IDisposable
     [Theory]
     [InlineData("utf16le")]
     [InlineData("utf8")]
-    public void LinesAppendedWhileTheSessionStartsAreDeliveredExactlyOnce(string encodingName)
+    public async Task LinesAppendedWhileTheSessionStartsAreDeliveredExactlyOnce(string encodingName)
     {
         const int total = 400;
         const int headerLines = 6;
@@ -172,7 +172,7 @@ public sealed class SessionIngestTests : IDisposable
         writing.Wait(Wait, TestContext.Current.CancellationToken);
 
         var ingest = Start(channel, lines.Enqueue);
-        writer.Wait(TestContext.Current.CancellationToken);
+        await writer.WaitAsync(TestContext.Current.CancellationToken);
         var firstTailed = ingest.TailLineNumber - 1 - headerLines - backlog.Length;
         WaitFor(() => lines.Count >= total - firstTailed);
         Thread.Sleep(100);
