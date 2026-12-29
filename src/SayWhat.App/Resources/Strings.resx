@@ -26,4 +26,103 @@ File: {2}</value>
   <data name="SettingsWholeFileField" xml:space="preserve">
     <value>(document)</value>
   </data>
+  <data name="MenuTitle" xml:space="preserve">
+    <value>Menu</value>
+  </data>
+  <data name="MenuTabGeneral" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="MenuAlwaysOnTop" xml:space="preserve">
+    <value>Always on top</value>
+  </data>
+  <data name="MenuTheme" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="MenuThemeLight" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="MenuThemeDark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="MenuThemeFollowWindows" xml:space="preserve">
+    <value>Follow Windows</value>
+  </data>
+  <data name="MenuTextSize" xml:space="preserve">
+    <value>Text size</value>
+  </data>
+  <data name="MenuTextSizePercent" xml:space="preserve">
+    <value>{0} %</value>
+  </data>
+  <data name="MenuSelectPilot" xml:space="preserve">
+    <value>Select pilot...</value>
+  </data>
+  <data name="MenuRetryDownloads" xml:space="preserve">
+    <value>Retry downloads</value>
+  </data>
+  <data name="MenuOk" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="MenuCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="ShortcutsTitle" xml:space="preserve">
+    <value>Shortcuts</value>
+  </data>
+  <data name="ShortcutsClose" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="ShortcutKeysMenu" xml:space="preserve">
+    <value>Ctrl+M</value>
+  </data>
+  <data name="ShortcutMenu" xml:space="preserve">
+    <value>Open the menu</value>
+  </data>
+  <data name="ShortcutKeysSelectPilot" xml:space="preserve">
+    <value>Ctrl+P</value>
+  </data>
+  <data name="ShortcutSelectPilot" xml:space="preserve">
+    <value>Select a pilot</value>
+  </data>
+  <data name="ShortcutKeysTranslation" xml:space="preserve">
+    <value>Ctrl+T</value>
+  </data>
+  <data name="ShortcutTranslation" xml:space="preserve">
+    <value>Switch translation on or off</value>
+  </data>
+  <data name="ShortcutKeysJumpToLatest" xml:space="preserve">
+    <value>Ctrl+End</value>
+  </data>
+  <data name="ShortcutJumpToLatest" xml:space="preserve">
+    <value>Jump to the latest line</value>
+  </data>
+  <data name="ShortcutKeysTextLarger" xml:space="preserve">
+    <value>Ctrl+Plus</value>
+  </data>
+  <data name="ShortcutTextLarger" xml:space="preserve">
+    <value>Larger text</value>
+  </data>
+  <data name="ShortcutKeysTextSmaller" xml:space="preserve">
+    <value>Ctrl+Minus</value>
+  </data>
+  <data name="ShortcutTextSmaller" xml:space="preserve">
+    <value>Smaller text</value>
+  </data>
+  <data name="ShortcutKeysCopy" xml:space="preserve">
+    <value>Ctrl+C</value>
+  </data>
+  <data name="ShortcutCopy" xml:space="preserve">
+    <value>Copy the selected lines</value>
+  </data>
+  <data name="ShortcutKeysHelp" xml:space="preserve">
+    <value>F1</value>
+  </data>
+  <data name="ShortcutHelp" xml:space="preserve">
+    <value>Show this list</value>
+  </data>
+  <data name="ShortcutKeysQuit" xml:space="preserve">
+    <value>Ctrl+Q</value>
+  </data>
+  <data name="ShortcutQuit" xml:space="preserve">
+    <value>Quit SayWhat</value>
+  </data>
 </root>

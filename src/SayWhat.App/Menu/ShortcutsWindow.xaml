@@ -1,0 +1,38 @@
+<Window x:Class="SayWhat.App.Menu.ShortcutsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        SizeToContent="WidthAndHeight"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource Brush.Window.Background}"
+        Foreground="{DynamicResource Brush.Text.Primary}"
+        FontSize="{DynamicResource Shell.FontSize}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <DockPanel Margin="12">
+        <Button x:Name="CloseButton"
+                DockPanel.Dock="Bottom"
+                Width="80"
+                HorizontalAlignment="Right"
+                Margin="0,12,0,0"
+                Click="Close_Click" />
+        <TabControl>
+            <TabItem x:Name="ShortcutsTab">
+                <ItemsControl x:Name="Entries" Margin="12" Grid.IsSharedSizeScope="True">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,0,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Keys" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Keys}" FontWeight="Bold" Margin="0,0,16,0" />
+                                <TextBlock Grid.Column="1" Text="{Binding Action}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>
