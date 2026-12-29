@@ -22,6 +22,7 @@ public partial class MenuWindow : System.Windows.Window
         opened = appearance.Shown;
         ShowShortcuts = ShowShortcutsDialog;
         InitializeComponent();
+        FontSize = ShellAppearance.BaseFontSize;
         ApplyText();
         ShowActionButton(SelectPilotButton, ShellCommand.SelectPilot);
         ShowActionButton(RetryDownloadsButton, ShellCommand.RetryDownloads);

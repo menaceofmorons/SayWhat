@@ -12,6 +12,7 @@ public partial class ShortcutsWindow : System.Windows.Window
     public ShortcutsWindow(ShellCommands commands)
     {
         InitializeComponent();
+        FontSize = ShellAppearance.BaseFontSize;
         Title = Strings.ShortcutsTitle;
         ShortcutsTab.Header = Strings.ShortcutsTitle;
         CloseButton.Content = Strings.ShortcutsClose;
@@ -31,7 +32,6 @@ public partial class ShortcutsWindow : System.Windows.Window
             (ShellCommand.TextLarger, Strings.ShortcutKeysTextLarger, Strings.ShortcutTextLarger),
             (ShellCommand.TextSmaller, Strings.ShortcutKeysTextSmaller, Strings.ShortcutTextSmaller),
             (ShellCommand.CopyLines, Strings.ShortcutKeysCopy, Strings.ShortcutCopy),
-            (ShellCommand.ShowShortcuts, Strings.ShortcutKeysHelp, Strings.ShortcutHelp),
             (ShellCommand.Quit, Strings.ShortcutKeysQuit, Strings.ShortcutQuit),
         ];
         return [.. rows.Where(row => commands.IsConnected(row.Command)).Select(row => new ShortcutEntry(row.Keys, row.Action))];

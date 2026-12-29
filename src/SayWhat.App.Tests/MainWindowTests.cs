@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using SayWhat.App.Resources;
 using SayWhat.App.Shell;
@@ -54,6 +55,29 @@ public sealed class MainWindowTests : IDisposable
 
         Assert.Equal((false, 13d, Color.FromRgb(0x1E, 0x1E, 0x1E)), seen.before);
         Assert.Equal((true, 15.99d, Color.FromRgb(0xF5, 0xF5, 0xF5)), seen.after);
+    }
+
+    [Theory]
+    [InlineData(69, 8.97)]
+    [InlineData(123, 15.99)]
+    public void WindowContent_TakesTheTextSize(int percent, double expected)
+    {
+        var (before, after) = StaThread.Run(() =>
+        {
+            var resources = new ResourceDictionary();
+            var appearance = Appearance(resources);
+            var content = new TextBlock();
+            var window = new MainWindow(appearance) { Content = content };
+            window.Resources.MergedDictionaries.Add(resources);
+            var initial = content.FontSize;
+
+            appearance.Preview(appearance.Shown with { TextSizePercent = percent });
+
+            return (initial, content.FontSize);
+        });
+
+        Assert.Equal(13d, before);
+        Assert.Equal(expected, after, 6);
     }
 
     private static Color Colour(Brush brush) => ((SolidColorBrush)brush).Color;
