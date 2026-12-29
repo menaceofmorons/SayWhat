@@ -42,6 +42,7 @@ metadata:
 - `SdeImporter` enforces minimum row counts (100 ship types, 5000 systems); stubbed SDE tests need `SyntheticSde.Create(120, 5000)`. (WS-1.6)
 - SDE `types` records have no `categoryID`; ships are types whose `groupID` is in a `groups` row with `categoryID` 6. (WS-1.5)
 - The EVE client holds its chat logs open for writing with write sharing allowed: detect a held log with a read open that denies write sharing, never a write open. (WS-1.2)
+- `LogWatcher` lists only files named `{channel}_{yyyyMMdd}_{HHmmss}_{characterId}.txt`; test fixtures must use such names. (WS-2.4)
 - Adding a package reference also needs `SolutionIntegrationTests` (pinned package set) and `LayerDependencyTests` (which projects may hold packages) updated; never remove or relax a layer rule. (WS-1.3)
 - xUnit v3 reuses pool threads: assert "runs off the calling thread" with a blocking fake and an incomplete task, not thread ids. (WS-1.4)
 - Opus-MT timings vary 5-20x on a busy or OneDrive-synced disk; measure on a quiet machine. (WS-1.4)
