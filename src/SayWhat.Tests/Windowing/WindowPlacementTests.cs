@@ -104,6 +104,19 @@ public sealed class WindowPlacementTests : IDisposable
         Assert.Equal(new WindowPlacement(new ScreenRect(-800, 1100, 800, 600), "left"), Service().Load());
     }
 
+    [Theory]
+    [InlineData(100, 50, 100, 50)]
+    [InlineData(1860, 980, 1860, 980)]
+    [InlineData(1861, 50, 1860, 50)]
+    [InlineData(100, 1025, 100, 980)]
+    public void Load_SmallestWindowIsKeptOnlyWhileItsFullWidthIsOnScreen(int x, int y, int loadedX, int loadedY)
+    {
+        monitors.Current = [Main];
+        Service().Save(new ScreenRect(x, y, 60, 60));
+
+        Assert.Equal(new ScreenRect(loadedX, loadedY, 60, 60), Service().Load()!.Bounds);
+    }
+
     [Fact]
     public void Load_WithNoMonitorsReturnsNoPlacement()
     {
