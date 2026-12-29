@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using SayWhat.Core.Diagnostics;
 using SayWhat.Core.Downloads;
 using SayWhat.Core.ReferenceData;
@@ -10,6 +11,9 @@ public sealed class ReferenceDataManager : IAsyncDisposable
     private const string StagingFolder = "fetch";
     private const string SdeTableUrl = "https://sde.evetech.net/tranquility/latest/{0}.jsonl";
     private const string DetectorUrl = "https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz";
+
+    // TUNE: room for the SDE tables as published (about 27 MB) and the database imported from them, with headroom.
+    private const long ReferenceDataExpectedBytes = 64L * 1024 * 1024;
 
     private static readonly string[] Tables =
         [SdeTables.Build, SdeTables.Groups, SdeTables.Types, SdeTables.SolarSystems, SdeTables.Languages];
@@ -146,7 +150,7 @@ public sealed class ReferenceDataManager : IAsyncDisposable
         lock (placing)
         {
             File.Move(staged, folder.DetectorPath, overwrite: true);
-            inventory.AddDetector();
+            Record(inventory.AddDetector, ModelItem.DetectorId);
             Raise(ReadinessChanged, Readiness);
             return null;
         }
@@ -159,7 +163,11 @@ public sealed class ReferenceDataManager : IAsyncDisposable
                 new Uri(string.Format(SdeTableUrl, table)),
                 Path.Combine(Staging, table + ".jsonl")))
             .ToArray();
-        var request = new DownloadRequest(ModelItem.ReferenceDataId, files, token => Task.FromResult(Import(token)));
+        var request = new DownloadRequest(
+            ModelItem.ReferenceDataId,
+            files,
+            token => Task.FromResult(Import(token)),
+            ReferenceDataExpectedBytes);
         var result = await downloads.DownloadAsync(request, cancellation).ConfigureAwait(false);
         if (!result.Succeeded)
         {
@@ -185,10 +193,22 @@ public sealed class ReferenceDataManager : IAsyncDisposable
                 DeleteTables(files);
             }
 
-            inventory.AddReferenceData();
+            Record(inventory.AddReferenceData, ModelItem.ReferenceDataId);
             Raise(ReferenceDataChanged);
             Raise(ReadinessChanged, Readiness);
             return null;
+        }
+    }
+
+    private void Record(Func<ModelItem> add, string itemId)
+    {
+        try
+        {
+            add();
+        }
+        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            diagnostics.RecordError(Component, exception.GetType().Name, $"{itemId}: not recorded in the inventory");
         }
     }
 
