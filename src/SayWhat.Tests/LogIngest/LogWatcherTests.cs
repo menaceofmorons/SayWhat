@@ -160,8 +160,8 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void NewestFilePerPilotAndChannel_IsKept()
     {
-        var older = CreateLocal("Pilot One", "2026.11.20 08:00:00", "old.txt");
-        var newer = CreateLocal("Pilot One", "2026.11.23 10:00:00", "new.txt");
+        var older = CreateLocal("Pilot One", "2026.11.20 08:00:00", "Local_20261120_080000_111.txt");
+        var newer = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         probe.Set(newer, LogLockState.Held);
         probe.Set(older, LogLockState.Held);
 
@@ -173,8 +173,8 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void SayWhatPrefixedFiles_AreIgnored()
     {
-        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
-        CreateLocal("Pilot One", "2026.11.23 11:00:00", Prefix + "session.txt");
+        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        CreateLocal("Pilot One", "2026.11.23 11:00:00", Prefix + "Local_20261123_110000_111.txt");
         probe.Set(local, LogLockState.Held);
 
         var pilot = NewWatcher().ListLivePilots().Single();
@@ -185,8 +185,8 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void LiveAndNotLivePilots_AreSeparated()
     {
-        var one = CreateLocal("Pilot One", "2026.11.23 10:00:00", "one.txt");
-        CreateLocal("Pilot Two", "2026.11.23 10:00:00", "two.txt");
+        var one = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        CreateLocal("Pilot Two", "2026.11.23 10:00:00", "Local_20261123_100000_222.txt");
         probe.Set(one, LogLockState.Held);
 
         var pilots = NewWatcher().ListLivePilots();
@@ -197,7 +197,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void UnavailableLocal_IsNotLive()
     {
-        var one = CreateLocal("Pilot One", "2026.11.23 10:00:00", "one.txt");
+        var one = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         probe.Set(one, LogLockState.Unavailable);
 
         Assert.Empty(NewWatcher().ListLivePilots());
@@ -206,7 +206,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void NoLivePilots_GivesEmptyList()
     {
-        CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
 
         Assert.Empty(NewWatcher().ListLivePilots());
     }
@@ -222,10 +222,10 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void ChannelList_FollowsSessionRule()
     {
-        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
-        var current = CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "corp.txt");
-        CreateChannel("alliance", "Pilot One", "2026.11.23 09:00:00", "alliance.txt");
-        CreateChannel("corp", "Pilot Two", "2026.11.23 10:05:00", "corp2.txt");
+        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        var current = CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "Corp_20261123_100500_111.txt");
+        CreateChannel("alliance", "Pilot One", "2026.11.23 09:00:00", "Alliance_20261123_090000_111.txt");
+        CreateChannel("corp", "Pilot Two", "2026.11.23 10:05:00", "Corp_20261123_100500_222.txt");
         probe.Set(local, LogLockState.Held);
 
         var channels = NewWatcher().ListLivePilots().Single().Channels;
@@ -238,8 +238,8 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void UnreadableHeader_IsSkipped()
     {
-        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
-        File.WriteAllText(Path.Combine(dir, "junk.txt"), "no header here\r\n");
+        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        File.WriteAllText(Path.Combine(dir, "Junk_20261123_100100_111.txt"), "no header here\r\n");
         probe.Set(local, LogLockState.Held);
 
         Assert.Single(NewWatcher().ListLivePilots().Single().Channels);
@@ -252,7 +252,7 @@ public sealed class LogWatcherTests : IDisposable
     [InlineData("utf8")]
     public void Tail_StartsAtEnd_AndDeliversAppendedCompleteLines(string encoding)
     {
-        var path = Create("local.txt", Header("local", "Local", "Pilot One", "2026.11.23 10:00:00"), encoding, "[ 2026.11.23 10:00:01 ] A > old");
+        var path = Create("Local_20261123_100000_111.txt", Header("local", "Local", "Pilot One", "2026.11.23 10:00:00"), encoding, "[ 2026.11.23 10:00:01 ] A > old");
         var watcher = NewWatcher();
         var received = Collect(watcher);
         FollowLocal(watcher, path);
@@ -270,7 +270,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void PartialLine_WaitsForNextRead()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var received = Collect(watcher);
         FollowLocal(watcher, path);
@@ -291,7 +291,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void LineOffsets_AreFileByteOffsets()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var length = new FileInfo(path).Length;
         var watcher = NewWatcher();
         var offsets = new ConcurrentBag<long>();
@@ -313,7 +313,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void PollTimerAlone_DeliversLines()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher(notifications: false);
         var received = Collect(watcher);
         FollowLocal(watcher, path);
@@ -326,7 +326,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void SessionEnd_IsRaisedOnce_AndNothingFollows()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var received = Collect(watcher);
         var ended = 0;
@@ -345,8 +345,8 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void SessionEnd_IsDetectedWhileFollowingAnotherChannel()
     {
-        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
-        var corp = CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "corp.txt");
+        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        var corp = CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "Corp_20261123_100500_111.txt");
         probe.Set(local, LogLockState.Held);
         var watcher = NewWatcher();
         var ended = 0;
@@ -361,7 +361,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void AnotherProcess_CanStillAppend_WhileWatcherReads()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var received = Collect(watcher);
         FollowLocal(watcher, path);
@@ -376,7 +376,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void Watcher_LeavesFilesUnchanged()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var before = File.ReadAllBytes(path);
         var stamp = File.GetLastWriteTimeUtc(path);
         var watcher = NewWatcher();
@@ -404,7 +404,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void Stop_FromSessionEndedHandler_DoesNotDeadlock()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var returned = new ManualResetEventSlim();
         watcher.SessionEnded += () =>
@@ -422,8 +422,8 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void Follow_FromSessionEndedHandler_DoesNotDeadlock()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
-        var other = CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "corp.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        var other = CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "Corp_20261123_100500_111.txt");
         var watcher = NewWatcher();
         var returned = new ManualResetEventSlim();
         probe.Set(path, LogLockState.Held);
@@ -449,7 +449,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void Stop_FromLinesAvailableHandler_DoesNotDeadlock()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var returned = new ManualResetEventSlim();
         watcher.LinesAvailable += _ =>
@@ -467,8 +467,8 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void Follow_FromLinesAvailableHandler_DoesNotDeadlock()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
-        var other = CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "corp.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        var other = CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "Corp_20261123_100500_111.txt");
         var watcher = NewWatcher();
         var returned = new ManualResetEventSlim();
         probe.Set(path, LogLockState.Held);
@@ -488,7 +488,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void ThrowingSubscriber_DoesNotStopDeliveryOrSessionEnd()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         watcher.LinesAvailable += _ => throw new InvalidOperationException();
         var received = Collect(watcher);
@@ -514,7 +514,7 @@ public sealed class LogWatcherTests : IDisposable
             return;
         }
 
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var received = Collect(watcher);
         var ended = 0;
@@ -543,7 +543,7 @@ public sealed class LogWatcherTests : IDisposable
     [InlineData("utf8")]
     public void Follow_StartedMidLine_DeliversTheWholeLineOnceComplete(string encoding)
     {
-        var path = Create("local.txt", Header("local", "Local", "Pilot One", "2026.11.23 10:00:00"), encoding);
+        var path = Create("Local_20261123_100000_111.txt", Header("local", "Local", "Pilot One", "2026.11.23 10:00:00"), encoding);
         Append(path, encoding, "[ 2026.11.23 10:00:02 ] A > par");
         var watcher = NewWatcher();
         var received = Collect(watcher);
@@ -561,7 +561,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void Follow_StartedMidCodeUnit_KeepsUtf16Aligned()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         Append(path, "utf16le", "[ 2026.11.23 10:00:02 ] A > par");
         AppendRaw(path, 0x74);
         var watcher = NewWatcher();
@@ -582,7 +582,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void Unavailable_DoesNotEndTheSession()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var received = Collect(watcher);
         var ended = 0;
@@ -600,7 +600,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void SessionEnd_ReleasesTheFile()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var ended = 0;
         watcher.SessionEnded += () => Interlocked.Increment(ref ended);
@@ -626,7 +626,7 @@ public sealed class LogWatcherTests : IDisposable
     [Fact]
     public void Follow_OfMissingFile_Throws_AndLeavesNothingFollowed()
     {
-        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "local.txt");
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
         var watcher = NewWatcher();
         var received = Collect(watcher);
         probe.Set(path, LogLockState.Held);
@@ -636,6 +636,128 @@ public sealed class LogWatcherTests : IDisposable
         AssertCompletesWithin(() => Assert.ThrowsAny<IOException>(() => watcher.Follow(channel)));
         AssertCompletesWithin(watcher.Stop);
         Assert.Equal(0, Count(received));
+    }
+
+    [Fact]
+    public void ListLivePilots_IgnoresFilesOutsideTheChatLogNamePattern()
+    {
+        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        CreateChannel("corp", "Pilot One", "2026.11.23 10:05:00", "notes.txt");
+        probe.Set(local, LogLockState.Held);
+
+        Assert.Single(NewWatcher().ListLivePilots().Single().Channels);
+    }
+
+    [Fact]
+    public void DefaultOptions_IgnoreSayWhatLogs()
+    {
+        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        CreateLocal("Pilot One", "2026.11.23 11:00:00", Prefix + "Local_20261123_110000_111.txt");
+        probe.Set(local, LogLockState.Held);
+        using var watcher = new LogWatcher(new FakeEveLogFolder(dir), probe);
+
+        Assert.Equal(local, watcher.ListLivePilots().Single().Channels.Single().FilePath);
+    }
+
+    [Fact]
+    public void ConfiguredFolder_IsReadOnEveryListing()
+    {
+        var local = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        probe.Set(local, LogLockState.Held);
+        var configured = Path.Combine(dir, "absent");
+        using var watcher = new LogWatcher(new ConfiguredEveLogFolder(() => configured), probe);
+
+        Assert.Empty(watcher.ListLivePilots());
+        configured = string.Empty;
+        Assert.Empty(watcher.ListLivePilots());
+        configured = dir;
+        Assert.Single(watcher.ListLivePilots());
+    }
+
+    [Fact]
+    public void ListLivePilots_LargeFolder_ListsOnlyLivePilotsCurrentSession()
+    {
+        const int fileCount = 30_000;
+        const int pilotCount = 6;
+        const int filesPerSession = 10;
+        const int sessionsPerPilot = fileCount / (pilotCount * filesPerSession);
+        var first = new DateTime(2025, 1, 1, 8, 0, 0, DateTimeKind.Utc);
+        var expected = new Dictionary<string, List<string>>();
+
+        for (var pilot = 0; pilot < pilotCount; pilot++)
+        {
+            var listener = $"Pilot {pilot}";
+            for (var session = 0; session < sessionsPerPilot; session++)
+            {
+                var start = first.AddHours(session);
+                for (var file = 0; file < filesPerSession; file++)
+                {
+                    var channel = file == 0 ? "Local" : $"Channel{file}_{session % 3}";
+                    var channelId = file == 0 ? "local" : channel;
+                    var at = start.AddSeconds(file);
+                    var path = Create(
+                        $"{channel}_{at:yyyyMMdd_HHmmss}_{pilot + 1}.txt",
+                        Header(channelId, channel, listener, at.ToString("yyyy.MM.dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
+                    if (session == sessionsPerPilot - 1 && pilot < pilotCount - 1)
+                    {
+                        if (file == 0)
+                        {
+                            probe.Set(path, LogLockState.Held);
+                            expected[listener] = [];
+                        }
+
+                        expected[listener].Add(path);
+                    }
+                }
+            }
+        }
+
+        Assert.Equal(fileCount, Directory.EnumerateFiles(dir).Count());
+        var watcher = NewWatcher();
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var pilots = watcher.ListLivePilots();
+        clock.Stop();
+
+        var report = $"listing {fileCount} files: {clock.ElapsedMilliseconds} ms";
+        TestContext.Current.TestOutputHelper?.WriteLine(report);
+        if (Environment.GetEnvironmentVariable("SAYWHAT_LISTING_REPORT") is { Length: > 0 } reportPath)
+        {
+            File.WriteAllText(reportPath, report);
+        }
+
+        Assert.Equal(expected.Keys.Order(), pilots.Select(p => p.Listener));
+        foreach (var pilot in pilots)
+        {
+            Assert.Equal(expected[pilot.Listener].Order(), pilot.Channels.Select(c => c.FilePath).Order());
+        }
+    }
+
+    [Fact]
+    public void Follow_LineAppendedBeforeTheFirstRead_IsDeliveredOnce()
+    {
+        var path = CreateLocal("Pilot One", "2026.11.23 10:00:00", "Local_20261123_100000_111.txt");
+        var length = new FileInfo(path).Length;
+        var watcher = NewWatcher();
+        var received = Collect(watcher);
+        probe.Set(path, LogLockState.Held);
+        var channel = watcher.ListLivePilots().Single().Channels.Single();
+        var tailPosition = 0L;
+
+        watcher.Follow(channel, position =>
+        {
+            tailPosition = position;
+            Append(path, "utf16le", "during\r\n");
+        });
+        Append(path, "utf16le", "after\r\n");
+
+        Assert.True(WaitFor(() => Count(received) >= 2));
+        Thread.Sleep(100);
+        Assert.Equal(length, tailPosition);
+        lock (received)
+        {
+            Assert.Equal(["during", "after"], received);
+        }
     }
 
     [Fact]

@@ -8,6 +8,8 @@ public sealed class SessionIngest : IDisposable
     public const string ConsumerComponent = "LineConsumer";
     public const string WarningComponent = "WarningConsumer";
 
+    private const int HeaderReadBytes = 4096;
+
     private readonly LogWatcher watcher;
     private readonly LiveChannel channel;
     private readonly Action<ParsedLine> onLine;
@@ -36,6 +38,8 @@ public sealed class SessionIngest : IDisposable
 
     public LogHeader? Header => parser.Header;
 
+    public int TailLineNumber { get; private set; }
+
     public void Start()
     {
         if (Interlocked.Exchange(ref started, 1) == 1)
@@ -45,10 +49,7 @@ public sealed class SessionIngest : IDisposable
 
         try
         {
-            ReadBacklog();
-            watcher.LinesAvailable += OnLines;
-            watcher.SessionEnded += OnSessionEnded;
-            watcher.Follow(channel);
+            watcher.Follow(channel, BeginAt);
         }
         catch (Exception ex)
         {
@@ -70,21 +71,31 @@ public sealed class SessionIngest : IDisposable
         watcher.Stop();
     }
 
-    private void ReadBacklog()
+    private void BeginAt(long tailPosition)
     {
-        byte[] bytes;
-        using (var stream = new FileStream(channel.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        {
-            bytes = new byte[stream.Length];
-            var read = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-            bytes = bytes[..read];
-        }
+        using var stream = new FileStream(channel.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var head = new byte[(int)Math.Min(HeaderReadBytes, tailPosition)];
+        var read = stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+        var encoding = LogTextDecoder.DetectEncoding(head.AsSpan(0, read));
 
-        var encoding = LogTextDecoder.DetectEncoding(bytes);
-        var chunk = LogTextDecoder.ReadCompleteLines(bytes, encoding.PreambleLength, encoding);
+        ParseHeader(LogTextDecoder.ReadCompleteLines(head[..read], encoding.PreambleLength, encoding).Lines);
+        TailLineNumber = LogTextDecoder.CountNewlines(stream, tailPosition, encoding) + 1;
+
+        watcher.LinesAvailable += OnLines;
+        watcher.SessionEnded += OnSessionEnded;
+    }
+
+    private void ParseHeader(IReadOnlyList<DecodedLine> lines)
+    {
         lock (gate)
         {
-            parser.Parse(chunk.Lines);
+            foreach (var line in lines)
+            {
+                if (parser.Parse([line]).Warnings.Count > 0 || parser.Header is not null)
+                {
+                    return;
+                }
+            }
         }
     }
 

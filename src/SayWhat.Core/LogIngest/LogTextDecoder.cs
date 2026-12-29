@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace SayWhat.Core.LogIngest;
@@ -13,6 +14,8 @@ public sealed record LogEncoding(Encoding Encoding, int PreambleLength, bool Big
 
 public static class LogTextDecoder
 {
+    private const int CountBufferBytes = 64 * 1024;
+
     public static LogEncoding DetectEncoding(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
@@ -54,6 +57,35 @@ public static class LogTextDecoder
         }
 
         return new DecodedChunk(lines, lineStart);
+    }
+
+    public static int CountNewlines(Stream stream, long endOffset, LogEncoding encoding)
+    {
+        var unit = encoding.UnitSize;
+        var buffer = new byte[CountBufferBytes];
+        var newline = encoding.BigEndian == BitConverter.IsLittleEndian ? '\u0A00' : '\n';
+        var count = 0;
+        var remaining = endOffset - encoding.PreambleLength;
+        stream.Position = encoding.PreambleLength;
+
+        while (remaining >= unit)
+        {
+            var wanted = (int)Math.Min(buffer.Length, remaining - (remaining % unit));
+            var read = stream.ReadAtLeast(buffer.AsSpan(0, wanted), wanted, throwOnEndOfStream: false);
+            var chunk = buffer.AsSpan(0, read - (read % unit));
+            count += unit == 1
+                ? chunk.Count((byte)0x0A)
+                : MemoryMarshal.Cast<byte, char>(chunk).Count(newline);
+
+            if (read < wanted)
+            {
+                break;
+            }
+
+            remaining -= read;
+        }
+
+        return count;
     }
 
     private static bool IsNewline(byte[] bytes, int position, LogEncoding encoding)
