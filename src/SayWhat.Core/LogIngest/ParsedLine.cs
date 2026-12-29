@@ -26,7 +26,12 @@ public enum ParseWarningKind
     LineUnparseable,
 }
 
-public sealed record ParseWarning(LineId? LineId, ParseWarningKind Kind);
+public sealed record ParseWarning(
+    LineId? LineId,
+    ParseWarningKind Kind,
+    string FileName,
+    int? LineNumber,
+    string? RawText);
 
 public sealed record LogHeader(
     string ChannelId,

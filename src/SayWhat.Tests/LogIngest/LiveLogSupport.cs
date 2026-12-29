@@ -53,6 +53,28 @@ public static class LiveReport
     }
 }
 
+public static class LiveProbeReport
+{
+    public static int Write(IEnumerable<string> files, ILogLockProbe probe, Action<string, object?> write)
+    {
+        var probed = 0;
+        var held = 0;
+        foreach (var file in files)
+        {
+            var state = probe.Probe(file);
+            write($"file#{++probed}", state);
+            if (state == LogLockState.Held)
+            {
+                held++;
+            }
+        }
+
+        write("files-probed", probed);
+        write("held-files-in-supplied-folder", held);
+        return held;
+    }
+}
+
 public static class LiveSession
 {
     public static LogWatcher NewWatcher() => new(new WindowsEveLogFolder(), new WindowsLogLockProbe());

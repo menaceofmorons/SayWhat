@@ -106,8 +106,9 @@ public class TermProtectionTests
     }
 
     [Theory]
-    [InlineData("pick [3] or [[7]] now")]
-    [InlineData("pick [ 3 ] and [[ 7 ]] and [[7] 5")]
+    [InlineData("pick [3] or [[7]] now https://a.b")]
+    [InlineData("pick [ 3 ] and [[ 7 ]] 5 www.a.b")]
+    [InlineData("pick [ 3 ] and [[7] 5 www.a.b")]
     public void RealTokenLookingTextIsProtectedAndRestoredVerbatim(string text)
     {
         var line = TermProtector.Protect(text, "en", "de");
