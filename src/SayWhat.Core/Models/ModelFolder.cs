@@ -1,3 +1,4 @@
+using SayWhat.Core.Downloads;
 using SayWhat.Core.Settings;
 
 namespace SayWhat.Core.Models;
@@ -43,7 +44,7 @@ public sealed class ModelFolder
     {
         var directory = PathFor(pair);
         return Directory.Exists(directory)
-            && requiredFiles.All(file => File.Exists(Path.Combine(directory, file)));
+            && requiredFiles.All(file => IsChecked(Path.Combine(directory, file)));
     }
 
     public long SizeOf(LanguagePair pair)
@@ -76,6 +77,9 @@ public sealed class ModelFolder
 
         return pairs;
     }
+
+    private static bool IsChecked(string path) =>
+        File.Exists(path) && !File.Exists(path + DownloadManager.UncheckedSuffix);
 
     private static bool IsLanguageCode(string code) => code.Length > 0 && code.All(char.IsAsciiLetterLower);
 }

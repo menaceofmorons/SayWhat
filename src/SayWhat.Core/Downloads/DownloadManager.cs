@@ -11,7 +11,11 @@ public sealed class DownloadManager : IAsyncDisposable
 {
     public const string PartialSuffix = ".partial";
 
+    public const string UncheckedSuffix = ".unchecked";
+
     public static readonly TimeSpan RetryInterval = TimeSpan.FromHours(1);
+
+    private static readonly TimeSpan IdleReadTimeout = TimeSpan.FromSeconds(60);
 
     private const string Component = "Download Manager";
     private const int LoadAttempts = 2;
@@ -23,6 +27,7 @@ public sealed class DownloadManager : IAsyncDisposable
     private readonly TimeProvider clock;
     private readonly HttpClient client;
     private readonly Func<string, long?> freeSpace;
+    private readonly TimeSpan idleReadTimeout;
     private readonly CancellationTokenSource stopping = new();
     private readonly Dictionary<string, Task<DownloadResult>> running = new(StringComparer.Ordinal);
     private readonly object gate = new();
@@ -43,13 +48,15 @@ public sealed class DownloadManager : IAsyncDisposable
         DiagnosticsLog diagnostics,
         TimeProvider clock,
         HttpMessageHandler handler,
-        Func<string, long?> freeSpace)
+        Func<string, long?> freeSpace,
+        TimeSpan? idleReadTimeout = null)
     {
         states = new DownloadStateStore(state);
         this.diagnostics = diagnostics;
         this.clock = clock;
         client = new HttpClient(handler);
         this.freeSpace = freeSpace;
+        this.idleReadTimeout = idleReadTimeout ?? IdleReadTimeout;
     }
 
     public event Action<DownloadProgress>? Progressed;
@@ -154,6 +161,30 @@ public sealed class DownloadManager : IAsyncDisposable
         && response.Content.Headers.ContentRange?.Length == offset
         && (ValidatorOf(response) ?? saved.Validator) == saved.Validator;
 
+    private static void ReturnUnchecked(DownloadRequest request)
+    {
+        foreach (var file in request.Files)
+        {
+            var marker = file.Destination + UncheckedSuffix;
+            if (!File.Exists(marker))
+            {
+                continue;
+            }
+
+            var partial = file.Destination + PartialSuffix;
+            if (File.Exists(partial))
+            {
+                File.Delete(file.Destination);
+            }
+            else if (File.Exists(file.Destination))
+            {
+                File.Move(file.Destination, partial);
+            }
+
+            File.Delete(marker);
+        }
+    }
+
     private async Task<DownloadResult> RunAsync(DownloadRequest request, CancellationToken cancellation)
     {
         DownloadResult result;
@@ -220,11 +251,13 @@ public sealed class DownloadManager : IAsyncDisposable
         }
 
         states.KeepOnly(request.ItemId, request.Files.Select(file => file.Source));
+        ReturnUnchecked(request);
         for (var attempt = 0; attempt < LoadAttempts; attempt++)
         {
             await FetchAsync(request, cancellation).ConfigureAwait(false);
             foreach (var file in request.Files)
             {
+                File.Create(file.Destination + UncheckedSuffix).Dispose();
                 File.Move(file.Destination + PartialSuffix, file.Destination, overwrite: true);
             }
 
@@ -236,6 +269,11 @@ public sealed class DownloadManager : IAsyncDisposable
                 {
                     File.Delete(file.Destination);
                 }
+            }
+
+            foreach (var file in request.Files)
+            {
+                File.Delete(file.Destination + UncheckedSuffix);
             }
 
             states.Clear(request.ItemId);
@@ -254,7 +292,7 @@ public sealed class DownloadManager : IAsyncDisposable
         {
             return await request.LoadCheck(cancellation).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellation.IsCancellationRequested)
         {
             diagnostics.RecordError(Component, exception.GetType().Name, $"{request.ItemId}: load check");
             return false;
@@ -416,7 +454,7 @@ public sealed class DownloadManager : IAsyncDisposable
                 int count;
                 try
                 {
-                    count = await body.ReadAsync(buffer, cancellation).ConfigureAwait(false);
+                    count = await ReadAsync(body, buffer, cancellation).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (IsNetworkFault(exception, cancellation))
                 {
@@ -432,6 +470,8 @@ public sealed class DownloadManager : IAsyncDisposable
                 received += count;
                 Report(transfer, received, total);
             }
+
+            target.Flush(flushToDisk: true);
         }
         finally
         {
@@ -452,6 +492,13 @@ public sealed class DownloadManager : IAsyncDisposable
         }
 
         transfer.Finished += received;
+    }
+
+    private async Task<int> ReadAsync(Stream body, Memory<byte> buffer, CancellationToken cancellation)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        idle.CancelAfter(idleReadTimeout);
+        return await body.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
     }
 
     private static bool IsNetworkFault(Exception exception, CancellationToken cancellation) =>
