@@ -111,6 +111,27 @@ public sealed class TermProtectorTests : IDisposable
         Assert.Equal(text, TermProtector.Restore(line, line.Text).Text);
     }
 
+    [Theory]
+    [InlineData("【0】")]
+    [InlineData("【1】")]
+    [InlineData("【7】")]
+    [InlineData("〚0〛")]
+    [InlineData("〚1〛")]
+    [InlineData("〚7〛")]
+    public void WideBracketTokenLikeTextWithAUrlIsProtectedAndRestoredAsWritten(string tokenLike)
+    {
+        var text = $"{tokenLike} hi http://a.b";
+
+        var line = TermProtector.Protect(text, "zh", "en");
+
+        Assert.Equal("[[0]] hi [[1]]", line.Text);
+        Assert.Equal([tokenLike, "http://a.b"], line.Items);
+        Assert.Empty(line.DigitSequences);
+        var result = TermProtector.Restore(line, line.Text);
+        Assert.True(result.IsSuccess, result.Error?.Detail);
+        Assert.Equal(text, result.Text);
+    }
+
     [Fact]
     public void TokenLikeTextWithASystemNameIsProtectedAndRestoredAsWritten()
     {

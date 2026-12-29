@@ -34,7 +34,11 @@ public static class TermProtector
 
     public const string TokenClose = "]]";
 
-    private const string TokenLikePattern = @"(?:\[\s*){1,2}\p{Nd}+(?:\s*\]){1,2}";
+    private const string OpenBrackets = @"(?:[\[〚【]\s*){1,2}";
+
+    private const string CloseBrackets = @"(?:\s*[\]〛】]){1,2}";
+
+    private const string TokenLikePattern = OpenBrackets + @"\p{Nd}+" + CloseBrackets;
 
     private static readonly string LinkOrUrlPattern = SetAside.InGameLink.ToString() + "|" + SetAside.Url.ToString();
 
@@ -48,7 +52,7 @@ public static class TermProtector
     private static readonly Regex TokenLike = new(TokenLikePattern, RegexOptions.CultureInvariant);
 
     private static readonly Regex Token = new(
-        @"(?:[\[〚【]\s*){1,2}(?<n>\d+)(?:\s*[\]〛】]){1,2}",
+        OpenBrackets + @"(?<n>\d+)" + CloseBrackets,
         RegexOptions.CultureInvariant);
 
     private static readonly Regex CanonicalToken = new(
