@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using SayWhat.Core.Downloads;
 using SayWhat.Core.Models;
 
 namespace SayWhat.Engines.Lite;
