@@ -307,10 +307,10 @@ public sealed class DownloadManager : IAsyncDisposable
         }
 
         var transfer = new Transfer(request);
-        if (request.ExpectedSize is { } expected)
+        if ((request.RequiredSpace ?? request.ExpectedSize) is { } required)
         {
             var held = request.Files.Sum(file => LengthOf(file.Destination + PartialSuffix));
-            RequireSpace(request.Files[0].Destination, expected - held);
+            RequireSpace(request.Files[0].Destination, required - held);
         }
 
         foreach (var file in request.Files)

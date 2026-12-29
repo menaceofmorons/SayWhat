@@ -67,6 +67,7 @@ public sealed class ReferenceDataManagerTests : IAsyncDisposable
         Assert.True(File.Exists(folder.DetectorPath));
         Assert.Contains(progress, p => p.ItemId == ModelItem.DetectorId && p.BytesReceived > 0);
         Assert.Contains(progress, p => p.ItemId == ModelItem.ReferenceDataId && p.BytesReceived > 0);
+        Assert.All(progress.Where(p => p.ItemId == ModelItem.ReferenceDataId), p => Assert.Null(p.TotalBytes));
         Assert.Equal([ModelItem.DetectorId, ModelItem.ReferenceDataId], inventory.Items().Select(item => item.Id));
         Assert.Empty(Directory.GetFiles(Path.Combine(folder.Root, "fetch")));
     }

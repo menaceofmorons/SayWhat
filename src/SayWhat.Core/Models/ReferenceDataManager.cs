@@ -13,7 +13,7 @@ public sealed class ReferenceDataManager : IAsyncDisposable
     private const string DetectorUrl = "https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz";
 
     // TUNE: room for the SDE tables as published (about 27 MB) and the database imported from them, with headroom.
-    private const long ReferenceDataExpectedBytes = 64L * 1024 * 1024;
+    private const long ReferenceDataRequiredBytes = 64L * 1024 * 1024;
 
     private static readonly string[] Tables =
         [SdeTables.Build, SdeTables.Groups, SdeTables.Types, SdeTables.SolarSystems, SdeTables.Languages];
@@ -167,7 +167,7 @@ public sealed class ReferenceDataManager : IAsyncDisposable
             ModelItem.ReferenceDataId,
             files,
             token => Task.FromResult(Import(token)),
-            ReferenceDataExpectedBytes);
+            RequiredSpace: ReferenceDataRequiredBytes);
         var result = await downloads.DownloadAsync(request, cancellation).ConfigureAwait(false);
         if (!result.Succeeded)
         {
