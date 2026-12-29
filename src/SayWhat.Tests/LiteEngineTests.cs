@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using SayWhat.Core.Downloads;
 using SayWhat.Core.Engines;
 using SayWhat.Core.Models;
 using SayWhat.Engines.Lite;

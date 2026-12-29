@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SayWhat.Core.Downloads;
 using SayWhat.Core.Engines;
 using SayWhat.Core.Models;
 
