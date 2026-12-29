@@ -2,15 +2,15 @@ namespace SayWhat.Core.Windowing;
 
 internal static class VisiblePlacement
 {
-    // TUNE: enough of the title bar left on a screen to grab the window and drag it back.
-    private const int TitleBarHeight = 32;
+    // TUNE: enough of the top of the window left on a screen to see it and Alt+drag it back.
+    private const int TopStripHeight = 32;
     private const int MinimumVisibleWidth = 100;
     private const int MinimumVisibleHeight = 16;
 
     public static WindowPlacement Fit(WindowPlacement saved, IReadOnlyList<ScreenMonitor> monitors)
     {
         var savedMonitor = monitors.FirstOrDefault(monitor => monitor.Name == saved.Monitor);
-        if (monitors.Any(monitor => ShowsTitleBar(saved.Bounds, monitor.WorkArea)))
+        if (monitors.Any(monitor => ShowsTopStrip(saved.Bounds, monitor.WorkArea)))
         {
             return savedMonitor is null ? saved with { Monitor = Holding(saved.Bounds, monitors).Name } : saved;
         }
@@ -28,11 +28,11 @@ internal static class VisiblePlacement
     private static ScreenMonitor Primary(IReadOnlyList<ScreenMonitor> monitors) =>
         monitors.FirstOrDefault(monitor => monitor.IsPrimary) ?? monitors[0];
 
-    private static bool ShowsTitleBar(ScreenRect bounds, ScreenRect area)
+    private static bool ShowsTopStrip(ScreenRect bounds, ScreenRect area)
     {
-        var titleBar = bounds with { Height = Math.Min(bounds.Height, TitleBarHeight) };
-        return Overlap(titleBar.X, titleBar.Width, area.X, area.Width) >= Math.Min(bounds.Width, MinimumVisibleWidth)
-            && Overlap(titleBar.Y, titleBar.Height, area.Y, area.Height) >= Math.Min(bounds.Height, MinimumVisibleHeight);
+        var topStrip = bounds with { Height = Math.Min(bounds.Height, TopStripHeight) };
+        return Overlap(topStrip.X, topStrip.Width, area.X, area.Width) >= Math.Min(bounds.Width, MinimumVisibleWidth)
+            && Overlap(topStrip.Y, topStrip.Height, area.Y, area.Height) >= Math.Min(bounds.Height, MinimumVisibleHeight);
     }
 
     private static long OverlapArea(ScreenRect bounds, ScreenRect area) =>
