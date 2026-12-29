@@ -36,9 +36,16 @@ public static class TermProtector
 
     private const string TokenLikePattern = @"(?:\[\s*){1,2}\p{Nd}+(?:\s*\]){1,2}";
 
-    private static readonly Regex Protectable = new(
-        SetAside.InGameLink.ToString() + "|" + SetAside.Url.ToString() + "|" + TokenLikePattern,
-        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant);
+    private static readonly string LinkOrUrlPattern = SetAside.InGameLink.ToString() + "|" + SetAside.Url.ToString();
+
+    private const RegexOptions ProtectableOptions =
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant;
+
+    private static readonly Regex LinkOrUrl = new(LinkOrUrlPattern, ProtectableOptions);
+
+    private static readonly Regex LinkUrlOrTokenLike = new(LinkOrUrlPattern + "|" + TokenLikePattern, ProtectableOptions);
+
+    private static readonly Regex TokenLike = new(TokenLikePattern, RegexOptions.CultureInvariant);
 
     private static readonly Regex Token = new(
         @"(?:[\[〚【]\s*){1,2}(?<n>\d+)(?:\s*[\]〛】]){1,2}",
@@ -59,30 +66,43 @@ public static class TermProtector
         ReferenceDatabase? reference = null,
         string shipNameLanguage = ReferenceDatabase.DefaultShipLanguage)
     {
-        var items = new List<string>();
-        string AddItem(string original)
+        var source = text ?? string.Empty;
+        ProtectedLine ProtectMatching(Regex pattern)
         {
-            items.Add(original);
-            return FormatToken(items.Count - 1);
+            var items = new List<string>();
+            string AddItem(string original)
+            {
+                items.Add(original);
+                return FormatToken(items.Count - 1);
+            }
+
+            var protectedText = pattern.Replace(source, match => AddItem(match.Value));
+            if (reference is not null)
+            {
+                protectedText = NameProtection.Apply(protectedText, sourceLanguage, targetLanguage, reference, shipNameLanguage, AddItem);
+            }
+
+            return new ProtectedLine(protectedText, items, DigitSequencesOf(CanonicalToken.Replace(protectedText, " ")));
         }
 
-        var protectedText = Protectable.Replace(text ?? string.Empty, match => AddItem(match.Value));
-        if (reference is not null)
+        var line = ProtectMatching(LinkOrUrl);
+        if (!TokenLike.IsMatch(source))
         {
-            protectedText = NameProtection.Apply(protectedText, sourceLanguage, targetLanguage, reference, shipNameLanguage, AddItem);
+            return line;
         }
 
-        var digits = Digits.Matches(CanonicalToken.Replace(protectedText, " "))
-            .Select(match => match.Value)
-            .ToList();
-
-        return new ProtectedLine(protectedText, items, digits);
+        return line.Items.Count == 0
+            ? new ProtectedLine(source, [], DigitSequencesOf(source))
+            : ProtectMatching(LinkUrlOrTokenLike);
     }
+
+    private static List<string> DigitSequencesOf(string text) =>
+        Digits.Matches(text).Select(match => match.Value).ToList();
 
     public static RestoreResult Restore(ProtectedLine line, string? translated)
     {
         var output = translated ?? string.Empty;
-        var matches = Token.Matches(output);
+        IReadOnlyList<Match> matches = line.Items.Count == 0 ? [] : Token.Matches(output);
         var seen = new HashSet<int>();
         var itemIndexes = new List<int>();
 
