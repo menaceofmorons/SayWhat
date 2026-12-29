@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using SayWhat.Core.Diagnostics;
 using SayWhat.Core.Downloads;
+using SayWhat.Core.Models;
 using SayWhat.Core.Storage;
 
 namespace SayWhat.Tests;
@@ -334,6 +335,125 @@ public sealed class DownloadManagerTests : IDisposable
         Assert.Null(Manager().RetryAt(Item));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Download_InterruptedInTheLoadCheckIsNotCompleteAndIsCheckedAgainWithoutFetching(bool checkReturns)
+    {
+        server.Publish(Url, Bytes(1000, 1), "\"v1\"");
+        var folder = new ModelFolder(root, ["lid.176.ftz"]);
+        var pair = new LanguagePair("de", "en");
+        var destination = Path.Combine(folder.PathFor(pair), "lid.176.ftz");
+        DownloadRequest RequestFor(Func<CancellationToken, Task<bool>> load) =>
+            new(Item, [new(new Uri(Url), destination)], load);
+        var manager = Manager();
+        var checking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var download = manager.DownloadAsync(
+            RequestFor(async cancellation =>
+            {
+                checking.SetResult();
+                await Task.Delay(Timeout.Infinite, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                return checkReturns ? true : throw new OperationCanceledException(cancellation);
+            }),
+            Token);
+        await checking.Task;
+        await manager.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
+        Assert.False(folder.IsComplete(pair));
+
+        var checks = 0;
+        var result = await Manager().DownloadAsync(
+            RequestFor(_ =>
+            {
+                checks++;
+                Assert.Equal(Bytes(1000, 1), File.ReadAllBytes(destination));
+                return Task.FromResult(true);
+            }),
+            Token);
+
+        Assert.True(result.Succeeded, result.Detail);
+        Assert.Equal(1, checks);
+        Assert.Equal(1000, server.Requests[^1].RangeFrom);
+        Assert.True(folder.IsComplete(pair));
+        Assert.Equal([destination], Directory.GetFiles(folder.PathFor(pair)));
+    }
+
+    [Fact]
+    public async Task Download_WhoseLoadCheckCancelsItselfFailsAsALoadFailure()
+    {
+        server.Publish(Url, Bytes(1000, 1), "\"v1\"");
+        var failed = new List<DownloadResult>();
+        var manager = Manager();
+        manager.Failed += failed.Add;
+
+        var result = await manager.DownloadAsync(Request(_ => Task.FromException<bool>(new TaskCanceledException())), Token);
+        diagnostics.Flush();
+
+        Assert.Equal(DownloadFailureCause.LoadFailed, result.Failure);
+        Assert.Equal([result], failed);
+        Assert.Equal(2, server.Requests.Count);
+        Assert.False(File.Exists(Destination));
+        Assert.Equal(result.RetryAt, manager.RetryAt(Item));
+        Assert.Contains("TaskCanceledException", File.ReadAllText(diagnostics.FilePath), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Download_WhoseBodyStallsFailsAsANetworkFaultAndKeepsTheBytes()
+    {
+        server.Publish(Url, Bytes(200_000, 1), "\"v1\"");
+        server.CutAfter = 50_000;
+        server.Stalls = true;
+
+        var result = await Manager(TimeSpan.FromMilliseconds(200))
+            .DownloadAsync(Request(), Token)
+            .WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+        Assert.Equal(DownloadFailureCause.Network, result.Failure);
+        Assert.Equal(50_000, new FileInfo(Partial).Length);
+        Assert.Equal(clock.GetUtcNow() + DownloadManager.RetryInterval, result.RetryAt);
+    }
+
+    [Fact]
+    public async Task Download_ThatCannotBePlacedReportsAStorageFailure()
+    {
+        server.Publish(Url, Bytes(1000, 1), "\"v1\"");
+        Directory.CreateDirectory(Destination);
+
+        var result = await Manager().DownloadAsync(Request(), Token);
+
+        Assert.Equal(DownloadFailureCause.Storage, result.Failure);
+        Assert.Equal(clock.GetUtcNow() + DownloadManager.RetryInterval, result.RetryAt);
+    }
+
+    [Fact]
+    public async Task Download_StopsAfterTooManyRedirects()
+    {
+        server.Redirect(Url, Url);
+
+        var result = await Manager().DownloadAsync(Request(), Token);
+
+        Assert.Equal(DownloadFailureCause.Network, result.Failure);
+        Assert.Contains("too many redirects", result.Detail, StringComparison.Ordinal);
+        Assert.Equal(11, server.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(3000, true)]
+    [InlineData(2999, false)]
+    public async Task Download_NeedsSpaceOnlyForTheBytesNotYetHeld(long available, bool fits)
+    {
+        server.Publish(Url, Bytes(5000, 1), "\"v1\"");
+        server.CutAfter = 2000;
+        await Manager().DownloadAsync(Request(expectedSize: 5000), Token);
+        clock.Advance(DownloadManager.RetryInterval);
+        freeSpace = available;
+
+        var result = await Manager().DownloadAsync(Request(expectedSize: 5000), Token);
+
+        Assert.Equal(fits ? null : DownloadFailureCause.NoDiskSpace, result.Failure);
+        Assert.Equal(fits ? 2 : 1, server.Requests.Count);
+    }
+
     private static byte[] Bytes(int length, int seed)
     {
         var bytes = new byte[length];
@@ -341,9 +461,9 @@ public sealed class DownloadManagerTests : IDisposable
         return bytes;
     }
 
-    private DownloadManager Manager()
+    private DownloadManager Manager(TimeSpan? idleReadTimeout = null)
     {
-        var manager = new DownloadManager(state, diagnostics, clock, server, _ => freeSpace);
+        var manager = new DownloadManager(state, diagnostics, clock, server, _ => freeSpace, idleReadTimeout);
         managers.Add(manager);
         return manager;
     }
@@ -370,6 +490,8 @@ public sealed class DownloadManagerTests : IDisposable
         public int DeclaredExtra { get; set; }
 
         public bool IgnoreIfRange { get; set; }
+
+        public bool Stalls { get; set; }
 
         public Action<int>? OnRead { get; set; }
 
@@ -417,7 +539,7 @@ public sealed class DownloadManagerTests : IDisposable
                 var sent = CutAfter is { } cut ? body[..Math.Min(cut, body.Length)] : body;
                 response = new HttpResponseMessage(partial ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
                 {
-                    Content = new StreamContent(new ServedStream(sent, CutAfter is not null, OnRead)),
+                    Content = new StreamContent(new ServedStream(sent, CutAfter is not null, Stalls, OnRead)),
                 };
                 CutAfter = null;
                 response.Content.Headers.ContentLength = body.Length + DeclaredExtra;
@@ -438,18 +560,23 @@ public sealed class DownloadManagerTests : IDisposable
         }
     }
 
-    private sealed class ServedStream(byte[] content, bool breaks, Action<int>? onRead) : MemoryStream(content)
+    private sealed class ServedStream(byte[] content, bool breaks, bool stalls, Action<int>? onRead) : MemoryStream(content)
     {
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             var count = Read(buffer.Span);
+            if (count == 0 && stalls)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
             if (count == 0 && breaks)
             {
                 throw new IOException("connection lost");
             }
 
             onRead?.Invoke(count);
-            return ValueTask.FromResult(count);
+            return count;
         }
     }
 

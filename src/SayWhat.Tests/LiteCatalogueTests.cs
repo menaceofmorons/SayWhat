@@ -231,6 +231,36 @@ public sealed class LiteCatalogueTests : IDisposable
         Assert.Empty(server.Requests);
     }
 
+    [Fact]
+    public async Task PairDownload_InterruptedInTheLoadCheckIsNotAdoptedAndIsCheckedAgain()
+    {
+        var checking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var interrupted = Downloader().DownloadAsync(Pair, async cancellation =>
+        {
+            checking.SetResult();
+            await Task.Delay(Timeout.Infinite, cancellation);
+            return true;
+        }, Token);
+        await checking.Task.WaitAsync(Token);
+        await downloads.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => interrupted);
+
+        inventory.Reconcile();
+
+        Assert.False(folder.IsComplete(Pair));
+        Assert.Empty(inventory.Items());
+        await using var next = new DownloadManager(StateDatabase.Open(Path.Combine(root, "state.db")), diagnostics, clock, server, _ => long.MaxValue);
+        var checks = 0;
+        var result = await new LitePairDownloader(next, catalogue, folder, inventory).DownloadAsync(Pair, _ =>
+        {
+            checks++;
+            return Task.FromResult(false);
+        }, Token);
+        Assert.Equal(DownloadFailureCause.LoadFailed, result!.Failure);
+        Assert.Equal(2, checks);
+        Assert.Empty(inventory.Items());
+    }
+
     private LitePairDownloader Downloader() => new(downloads, catalogue, folder, inventory);
 
     private sealed class FakePublisher : ILiteModelCatalogue
