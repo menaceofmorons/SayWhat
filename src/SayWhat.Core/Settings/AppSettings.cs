@@ -19,6 +19,7 @@ public enum ViewTheme
 {
     Dark,
     Light,
+    FollowWindows,
 }
 
 public sealed record ViewSettings(ViewTheme Theme, int TextSizePercent, bool AlwaysOnTop);

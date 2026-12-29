@@ -10,6 +10,23 @@ public sealed class SettingsValidationTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     [Theory]
+    [InlineData("dark", ViewTheme.Dark)]
+    [InlineData("light", ViewTheme.Light)]
+    [InlineData("followWindows", ViewTheme.FollowWindows)]
+    public void Load_AcceptsEachThemeAndSavesItBack(string value, ViewTheme theme)
+    {
+        var document = _folder.FirstRunDocument();
+        Set(document, "view.theme", JsonValue.Create(value));
+        _folder.Put(document.ToJsonString());
+
+        var settings = _folder.Service().Load();
+        _folder.Service().Save(settings);
+
+        Assert.Equal(theme, settings.View.Theme);
+        Assert.Equal(theme, _folder.Service().Load().View.Theme);
+    }
+
+    [Theory]
     [InlineData("schemaVersion", "2")]
     [InlineData("schemaVersion", "0")]
     [InlineData("general.targetLanguage", "\"ko\"")]
