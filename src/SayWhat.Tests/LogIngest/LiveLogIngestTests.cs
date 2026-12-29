@@ -101,27 +101,11 @@ public sealed partial class LiveLogIngestTests
             StringComparison.OrdinalIgnoreCase);
         LiveReport.Write(test, "supplied-folder-equals-live-local-log-folder", sameFolder);
 
-        var probe = new WindowsLogLockProbe();
-        var held = new List<string>();
-        var ordinal = 0;
-        foreach (var file in Directory.EnumerateFiles(supplied, "*.txt").OrderByDescending(File.GetLastWriteTimeUtc).Take(200))
-        {
-            var state = probe.Probe(file);
-            if (ordinal++ < 20 || state != LogLockState.NotHeld)
-            {
-                LiveReport.Write(test, $"file#{ordinal}", $"{state}, name-prefix={Path.GetFileName(file).Split('_')[0]}");
-            }
+        var newest = Directory.EnumerateFiles(supplied, "*.txt").OrderByDescending(File.GetLastWriteTimeUtc).Take(200);
+        var held = LiveProbeReport.Write(newest, new WindowsLogLockProbe(), (key, value) => LiveReport.Write(test, key, value));
 
-            if (state == LogLockState.Held)
-            {
-                held.Add(file);
-            }
-        }
-
-        LiveReport.Write(test, "files-probed", ordinal);
-        LiveReport.Write(test, "held-files-in-supplied-folder", held.Count);
         Assert.True(sameFolder);
-        Assert.NotEmpty(held);
+        Assert.True(held > 0, "no file in the supplied folder is held");
     }
 
     [Fact(Skip = "Live validation: set SAYWHAT_LIVE=1 (and SAYWHAT_LIVE_STEP for interactive steps)", SkipUnless = nameof(LiveSwitch.Enabled), SkipType = typeof(LiveSwitch))]

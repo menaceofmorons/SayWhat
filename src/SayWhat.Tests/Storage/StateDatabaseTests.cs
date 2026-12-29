@@ -23,9 +23,25 @@ public sealed class StateDatabaseTests : IDisposable
         var database = StateDatabase.Open(DatabasePath);
 
         Assert.True(File.Exists(DatabasePath));
-        Assert.Equal(2, Scalar(database, "PRAGMA user_version;"));
+        Assert.Equal(StateUpgrades.Steps.Count, Scalar(database, "PRAGMA user_version;"));
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'window_state';"));
-        Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM sqlite_master;"));
+        Assert.Equal(3, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table';"));
+    }
+
+    [Fact]
+    public void Open_AddsWindowPlacementToADatabaseThatAlreadyHoldsTheModelTables()
+    {
+        var older = StateDatabase.Open(DatabasePath, [.. StateUpgrades.Steps.Take(2)]);
+        using (var connection = older.Connect())
+        {
+            Execute(connection, null, "INSERT INTO download_state (item_id, source, bytes_received) VALUES ('kept', 'source', 1);");
+        }
+
+        var upgraded = StateDatabase.Open(DatabasePath);
+
+        Assert.Equal(3, Scalar(upgraded, "PRAGMA user_version;"));
+        Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'window_state';"));
+        Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM download_state WHERE item_id = 'kept';"));
     }
 
     [Fact]

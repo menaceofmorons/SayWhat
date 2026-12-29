@@ -6,6 +6,7 @@ public enum TextScript
     Latin,
     Cyrillic,
     Arabic,
+    Devanagari,
     Greek,
     Hangul,
     Thai,

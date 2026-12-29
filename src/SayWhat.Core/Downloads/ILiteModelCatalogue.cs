@@ -1,6 +1,6 @@
 using SayWhat.Core.Models;
 
-namespace SayWhat.Engines.Lite;
+namespace SayWhat.Core.Downloads;
 
 public interface ILiteModelCatalogue
 {

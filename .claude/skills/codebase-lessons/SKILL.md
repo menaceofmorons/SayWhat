@@ -46,12 +46,17 @@ metadata:
 - `SdeImporter` enforces minimum row counts (100 ship types, 5000 systems); stubbed SDE tests need `SyntheticSde.Create(120, 5000)`. (WS-1.6)
 - SDE `types` records have no `categoryID`; ships are types whose `groupID` is in a `groups` row with `categoryID` 6. (WS-1.5)
 - The EVE client holds its chat logs open for writing with write sharing allowed: detect a held log with a read open that denies write sharing, never a write open. (WS-1.2)
+- `LogWatcher` lists only files named `{channel}_{yyyyMMdd}_{HHmmss}_{characterId}.txt`; test fixtures must use such names. (WS-2.4)
+- `lid.176.ftz` confuses Danish with Norwegian on some full sentences; check a live sample's confidence before fixing it in a test. (WS-2.4)
+- Lite from Russian source returns `[[n]]` as `[n]` and often writes numbers as words; expect repair and digit-check failures in live tests. (WS-2.4)
 - Adding a package reference also needs `SolutionIntegrationTests` (pinned package set) and `LayerDependencyTests` (which projects may hold packages) updated; never remove or relax a layer rule. (WS-1.3)
 - xUnit v3 reuses pool threads: assert "runs off the calling thread" with a blocking fake and an incomplete task, not thread ids. (WS-1.4)
 - Opus-MT timings vary 5-20x on a busy or OneDrive-synced disk; measure on a quiet machine. (WS-1.4)
 - The Lite engine uses a published direct pair before pivoting; to exercise a pivot pick a pair with no published model (e.g. `ko` to `de`). (WS-1.Integration)
 - `Environment.SpecialFolder.MyDocuments` ignores `USERPROFILE`: to run the host over a temp Documents tree, use `new WindowsEveLogFolder(() => tempRoot)` with `HostRun`, not the `run` command. (WS-1.Integration)
 - `SayWhat.exe` always uses the real data locations: tests compose `AppStartup` with a temporary `WindowsDataLocations` and never launch the exe. (WS-2.1)
+- On Windows a file SQLite has open cannot be replaced by `File.Move(overwrite)`: read `reference.db` only through `ReferenceDatabase`, which holds `ReferenceFileGate`. (WS-2.3)
+- Model downloads are composed once in `SayWhat.Engines.ModelServices`; check them against the real publishers with `SAYWHAT_LIVE_DOWNLOADS=1` and `SAYWHAT_LIVE_REPORT={file}` on `ModelServicesLiveTests`. (WS-2.3)
 
 ### Dependencies
 - Inspect a NuGet package without a build: download `https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg` and open it as a zip. (WS-1.3)

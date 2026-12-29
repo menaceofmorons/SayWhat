@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
+using SayWhat.Core.Downloads;
 using SayWhat.Core.Models;
 using SayWhat.Engines.Lite;
 
