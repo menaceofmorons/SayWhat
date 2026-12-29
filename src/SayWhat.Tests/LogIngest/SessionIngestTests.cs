@@ -129,6 +129,84 @@ public sealed class SessionIngestTests : IDisposable
         Assert.Equal("partial", lines.Single().Text);
     }
 
+    [Theory]
+    [InlineData("utf16le")]
+    [InlineData("utf16be")]
+    [InlineData("utf8bom")]
+    [InlineData("utf8")]
+    public void TailLineNumberIsTheFileLineOfTheFirstTailedLine(string encodingName)
+    {
+        var channel = CreateLocal(encodingName, Line("Other", "one"), Line("Other", "two \u0A0A \u010A"), "[ 2026.11.24 10:00:00 ] Other > par");
+
+        var ingest = Start(channel, _ => { });
+
+        Assert.Equal(9, ingest.TailLineNumber);
+    }
+
+    [Theory]
+    [InlineData("utf16le")]
+    [InlineData("utf8")]
+    public async Task LinesAppendedWhileTheSessionStartsAreDeliveredExactlyOnce(string encodingName)
+    {
+        const int total = 400;
+        const int headerLines = 6;
+        var backlog = Enumerable.Range(0, 20_000).Select(i => Line("Other", "old")).ToArray();
+        var channel = CreateLocal(encodingName, backlog);
+        var lines = new ConcurrentQueue<ParsedLine>();
+        using var writing = new ManualResetEventSlim();
+        var writer = Task.Run(
+            () =>
+            {
+                for (var i = 0; i < total; i++)
+                {
+                    Append(channel.FilePath, encodingName, Line("Other", i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                    if (i == total / 4)
+                    {
+                        writing.Set();
+                    }
+
+                    Thread.Yield();
+                }
+            },
+            TestContext.Current.CancellationToken);
+        writing.Wait(Wait, TestContext.Current.CancellationToken);
+
+        var ingest = Start(channel, lines.Enqueue);
+        await writer.WaitAsync(TestContext.Current.CancellationToken);
+        var firstTailed = ingest.TailLineNumber - 1 - headerLines - backlog.Length;
+        WaitFor(() => lines.Count >= total - firstTailed);
+        Thread.Sleep(100);
+
+        Assert.InRange(firstTailed, total / 4, total);
+        Assert.Equal(
+            Enumerable.Range(firstTailed, total - firstTailed).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            lines.Select(l => l.Text));
+        Assert.Equal(Enumerable.Range(1, total - firstTailed), lines.Select(l => l.LineId.Sequence));
+    }
+
+    [Fact]
+    public void SessionStartMemoryDoesNotGrowWithTheExistingLog()
+    {
+        var line = Line("Other", new string('x', 100));
+        var small = MeasureStartAllocation(CreateLocal("utf16le", line));
+        var large = MeasureStartAllocation(CreateLocal("utf16le", [.. Enumerable.Repeat(line, 50_000)]));
+
+        Assert.True(large - small < 256 * 1024, $"start allocated {small} bytes for a small log and {large} for a large one");
+    }
+
+    private long MeasureStartAllocation(LiveChannel channel)
+    {
+        var watcher = new LogWatcher(new FakeEveLogFolder(dir), probe, new LogWatcherOptions("SayWhat_", Fast, false));
+        using var ingest = new SessionIngest(watcher, channel, _ => { });
+        var before = GC.GetAllocatedBytesForCurrentThread();
+
+        ingest.Start();
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal("Pilot One", ingest.Header?.Listener);
+        return allocated;
+    }
+
     [Fact]
     public void ParseWarningsAreForwarded()
     {

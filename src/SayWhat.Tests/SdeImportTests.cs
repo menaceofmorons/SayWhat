@@ -111,6 +111,56 @@ public sealed class SdeImportTests : IDisposable
     }
 
     [Fact]
+    public async Task Import_WaitsForSayWhatsOwnReadBeforeTheSwap()
+    {
+        var token = TestContext.Current.CancellationToken;
+        new SdeImporter(SyntheticSde.Create(ships: 3), small).Import(DatabasePath, token);
+        var gate = ReferenceFileGate.For(DatabasePath);
+        using var reading = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var reader = new Thread(() =>
+        {
+            gate.EnterReadLock();
+            using (new FileStream(DatabasePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                reading.Set();
+                release.Wait();
+            }
+
+            gate.ExitReadLock();
+        });
+        reader.Start();
+        reading.Wait(token);
+
+        var import = Task.Run(() => new SdeImporter(SyntheticSde.Create(ships: 5), small).Import(DatabasePath, token), token);
+        while (gate.WaitingWriteCount == 0 && !import.IsCompleted)
+        {
+            await Task.Delay(10, token);
+        }
+
+        Assert.False(import.IsCompleted);
+        release.Set();
+        await import;
+        reader.Join();
+
+        Assert.Equal(5, new ReferenceDatabase(DatabasePath).ShipNames("en").Count);
+    }
+
+    [Fact]
+    public void Import_WhileTheDatabaseIsHeldOpen_KeepsTheOldOne()
+    {
+        var token = TestContext.Current.CancellationToken;
+        new SdeImporter(SyntheticSde.Create(ships: 3), small).Import(DatabasePath, token);
+        using (new FileStream(DatabasePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Throws<SdeImportException>(() => new SdeImporter(SyntheticSde.Create(ships: 5), small).Import(DatabasePath, token));
+        }
+
+        Assert.False(File.Exists(DatabasePath + ".new"));
+        Assert.Equal(3, new ReferenceDatabase(DatabasePath).ShipNames("en").Count);
+    }
+
+    [Fact]
     public void Import_MissingBuildRecord_Fails()
     {
         var sde = SyntheticSde.Create();

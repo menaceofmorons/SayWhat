@@ -25,6 +25,7 @@ public class ScriptCheckTests
     [Theory]
     [InlineData("Привет друг", TextScript.Cyrillic)]
     [InlineData("مرحبا يا صديقي", TextScript.Arabic)]
+    [InlineData("नमस्ते दोस्त", TextScript.Devanagari)]
     public void Check_SharedScript_NarrowsCandidates(string text, TextScript script)
     {
         var result = ScriptCheck.Check(text);
@@ -73,7 +74,7 @@ public class ScriptCheckTests
     [Fact]
     public void Check_UnlistedScript_IsUndetermined()
     {
-        var result = ScriptCheck.Check("नमस्ते दोस्त");
+        var result = ScriptCheck.Check("שלום חבר");
 
         Assert.Equal(ScriptCheckKind.Undetermined, result.Kind);
         Assert.Null(result.LanguageCode);
