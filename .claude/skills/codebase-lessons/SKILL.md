@@ -57,6 +57,7 @@ metadata:
 - `SayWhat.exe` always uses the real data locations: tests compose `AppStartup` with a temporary `WindowsDataLocations` and never launch the exe. (WS-2.1)
 - On Windows a file SQLite has open cannot be replaced by `File.Move(overwrite)`: read `reference.db` only through `ReferenceDatabase`, which holds `ReferenceFileGate`. (WS-2.3)
 - Model downloads are composed once in `SayWhat.Engines.ModelServices`; check them against the real publishers with `SAYWHAT_LIVE_DOWNLOADS=1` and `SAYWHAT_LIVE_REPORT={file}` on `ModelServicesLiveTests`. (WS-2.3)
+- State database steps are numbered by list position: when parallel work streams each add one, a development `state.db` written before the merge by the later-numbered branch stops opening; delete it. (WS-2.2)
 
 ### Dependencies
 - Inspect a NuGet package without a build: download `https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg` and open it as a zip. (WS-1.3)
