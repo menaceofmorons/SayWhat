@@ -48,6 +48,7 @@ metadata:
 - The Lite engine uses a published direct pair before pivoting; to exercise a pivot pick a pair with no published model (e.g. `ko` to `de`). (WS-1.Integration)
 - `Environment.SpecialFolder.MyDocuments` ignores `USERPROFILE`: to run the host over a temp Documents tree, use `new WindowsEveLogFolder(() => tempRoot)` with `HostRun`, not the `run` command. (WS-1.Integration)
 - `SayWhat.exe` always uses the real data locations: tests compose `AppStartup` with a temporary `WindowsDataLocations` and never launch the exe. (WS-2.1)
+- On Windows a file SQLite has open cannot be replaced by `File.Move(overwrite)`: read `reference.db` only through `ReferenceDatabase`, which holds `ReferenceFileGate`. (WS-2.3)
 
 ### Dependencies
 - Inspect a NuGet package without a build: download `https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg` and open it as a zip. (WS-1.3)
