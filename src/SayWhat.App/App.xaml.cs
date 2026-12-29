@@ -1,11 +1,11 @@
 using System.Windows;
-using SayWhat.App.Shell;
 using SayWhat.App.Startup;
 using SayWhat.App.Theme;
 using SayWhat.Core.Diagnostics;
 using SayWhat.Platform.Windows.LogIngest;
 using SayWhat.Platform.Windows.Settings;
 using SayWhat.Platform.Windows.Storage;
+using SayWhat.Platform.Windows.Windowing;
 
 namespace SayWhat.App;
 
@@ -37,16 +37,10 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private void OpenMainWindow(StartedServices started)
-    {
-        var appearance = new ShellAppearance(
-            started.Settings,
-            started.SettingsService.Save,
-            Resources,
-            WindowsThemeReader.UsesLightTheme,
-            started.Diagnostics);
-        new MainWindow(appearance).Show();
-    }
+    private void OpenMainWindow(StartedServices started) =>
+        MainWindowComposition
+            .Create(started, Resources, WindowsThemeReader.UsesLightTheme, new WindowsMonitorList())
+            .Show();
 
     protected override void OnExit(ExitEventArgs e)
     {
