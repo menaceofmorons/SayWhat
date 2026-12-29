@@ -309,6 +309,24 @@ public class ModelHostTests
     }
 
     [Fact]
+    public async Task Dispose_keeps_a_session_in_use_until_its_lease_is_released()
+    {
+        var f = new Fixture();
+        f.Register("a", 100);
+        var first = await f.Host.AcquireAsync("a", CancellationToken.None);
+        var second = await f.Host.AcquireAsync("a", CancellationToken.None);
+
+        f.Dispose();
+        Assert.False(f.Sessions["a"].Disposed);
+        first.Dispose();
+        first.Dispose();
+        Assert.False(f.Sessions["a"].Disposed);
+        second.Dispose();
+
+        Assert.True(f.Sessions["a"].Disposed);
+    }
+
+    [Fact]
     public async Task Acquire_after_dispose_throws()
     {
         var f = new Fixture();

@@ -4,6 +4,7 @@ using SayWhat.Core.LogIngest;
 
 namespace SayWhat.Tests.LogIngest;
 
+[Collection(SerialTimingCollection.Name)]
 public sealed class SessionIngestTests : IDisposable
 {
     private const string Rule = "---------------------------------------------------------------";
@@ -169,7 +170,7 @@ public sealed class SessionIngestTests : IDisposable
                 }
             },
             TestContext.Current.CancellationToken);
-        writing.Wait(Wait, TestContext.Current.CancellationToken);
+        Assert.True(writing.Wait(Wait, TestContext.Current.CancellationToken), "the writer did not get far enough before the session start");
 
         var ingest = Start(channel, lines.Enqueue);
         await writer.WaitAsync(TestContext.Current.CancellationToken);

@@ -11,6 +11,7 @@ using SayWhat.Tests.LogIngest;
 
 namespace SayWhat.Tests;
 
+[Collection(SerialTimingCollection.Name)]
 public sealed class HostRunTests : IDisposable
 {
     private const string Rule = "---------------------------------------------------------------";
