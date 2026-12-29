@@ -26,6 +26,7 @@ metadata:
 - WPF XAML `{x:Static}` on an MSBuild-generated resx class (`StronglyTypedLanguage`) fails the build (CS0234 in the `_wpftmp` project); set such text in code-behind. (WS-2.1)
 - `UseWPF` projects get no implicit `System.IO` using; add `using System.IO;`. (WS-2.1)
 - A `Dispatcher.UnhandledException` handler that sets `Handled` can swallow a failure inside `Window.Show()`; do not mark exceptions handled while a window is opening. (WS-2.1)
+- WPF `ResourceDictionary` files load in tests with no `Application` through `Application.LoadComponent(new Uri("/SayWhat;component/...", UriKind.Relative))`. (WS-2.2)
 
 ### Conventions
 - xUnit v3 test projects declare `<Using Include="Xunit" />`; no `xunit3` template is installed, so create test projects by hand. (WS-1.1)
