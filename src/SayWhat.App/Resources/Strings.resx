@@ -113,12 +113,6 @@ File: {2}</value>
   <data name="ShortcutCopy" xml:space="preserve">
     <value>Copy the selected lines</value>
   </data>
-  <data name="ShortcutKeysHelp" xml:space="preserve">
-    <value>F1</value>
-  </data>
-  <data name="ShortcutHelp" xml:space="preserve">
-    <value>Show this list</value>
-  </data>
   <data name="ShortcutKeysQuit" xml:space="preserve">
     <value>Ctrl+Q</value>
   </data>

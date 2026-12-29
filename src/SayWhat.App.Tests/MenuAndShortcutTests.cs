@@ -206,10 +206,47 @@ public sealed class MenuAndShortcutTests : IDisposable
             return (before, ShortcutsWindow.EntriesFor(window.Commands).Select(entry => entry.Keys).ToArray());
         });
 
-        Assert.Equal(["Ctrl+M", "Ctrl+Plus", "Ctrl+Minus", "F1", "Ctrl+Q"], atStart);
+        Assert.Equal(["Ctrl+M", "Ctrl+Plus", "Ctrl+Minus", "Ctrl+Q"], atStart);
         Assert.Equal(
-            ["Ctrl+M", "Ctrl+P", "Ctrl+T", "Ctrl+End", "Ctrl+Plus", "Ctrl+Minus", "Ctrl+C", "F1", "Ctrl+Q"],
+            ["Ctrl+M", "Ctrl+P", "Ctrl+T", "Ctrl+End", "Ctrl+Plus", "Ctrl+Minus", "Ctrl+C", "Ctrl+Q"],
             connected);
+    }
+
+    [Fact]
+    public void HelpCommand_StaysConnectedWhileLeftOffTheList()
+    {
+        var connected = StaThread.Run(() =>
+            new MainWindow(Appearance()).Commands.IsConnected(ShellCommand.ShowShortcuts));
+
+        Assert.True(connected);
+    }
+
+    [Theory]
+    [InlineData(69)]
+    [InlineData(123)]
+    public void MenuAndShortcutWindow_KeepTheirNormalTextSize(int percent)
+    {
+        var sizes = StaThread.Run(() =>
+        {
+            var resources = new ResourceDictionary();
+            var appearance = Appearance(percent, resources: resources);
+            var menu = new MenuWindow(appearance, new ShellCommands());
+            var shortcuts = new ShortcutsWindow(new ShellCommands());
+            menu.Resources.MergedDictionaries.Add(resources);
+            shortcuts.Resources.MergedDictionaries.Add(resources);
+            double[] opened =
+            [
+                menu.FontSize,
+                Named<TextBlock>(menu, "ThemeLabel").FontSize,
+                shortcuts.FontSize,
+                Named<ItemsControl>(shortcuts, "Entries").FontSize,
+            ];
+            Named<ComboBox>(menu, "TextSizeComboBox").SelectedValue = 85;
+            return (opened, changed: new[] { menu.FontSize, Named<TextBlock>(menu, "ThemeLabel").FontSize });
+        });
+
+        Assert.All(sizes.opened, size => Assert.Equal(ShellAppearance.BaseFontSize, size));
+        Assert.All(sizes.changed, size => Assert.Equal(ShellAppearance.BaseFontSize, size));
     }
 
     [Theory]
@@ -380,13 +417,14 @@ public sealed class MenuAndShortcutTests : IDisposable
 
     private ShellAppearance Appearance(
         int textSizePercent = SettingsDefaults.TextSizePercent,
-        Action<AppSettings>? save = null)
+        Action<AppSettings>? save = null,
+        ResourceDictionary? resources = null)
     {
         var settings = SettingsDefaults.FirstRun("en", root, Path.Combine(root, "logs"), Path.Combine(root, "models"));
         return new(
             settings with { View = settings.View with { TextSizePercent = textSizePercent } },
             save ?? saved.Add,
-            new ResourceDictionary(),
+            resources ?? new ResourceDictionary(),
             () => false,
             new DiagnosticsLog(root, TimeSpan.FromDays(1)));
     }

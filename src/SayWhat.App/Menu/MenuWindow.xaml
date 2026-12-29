@@ -8,7 +8,6 @@
         ShowInTaskbar="False"
         Background="{DynamicResource Brush.Window.Background}"
         Foreground="{DynamicResource Brush.Text.Primary}"
-        FontSize="{DynamicResource Shell.FontSize}"
         PreviewKeyDown="Window_PreviewKeyDown">
     <DockPanel Margin="12">
         <StackPanel DockPanel.Dock="Bottom"
