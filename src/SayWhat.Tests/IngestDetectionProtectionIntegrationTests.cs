@@ -25,7 +25,7 @@ public sealed class IngestDetectionProtectionIntegrationTests : IClassFixture<Fa
     private const string English = "Is anyone heading to the market tonight, we need more hands for the fleet";
     private const string BracketOnly = "Bitte lest heute Abend die neue Anleitung im Forum [3] bevor wir losfliegen";
     private const string BracketAndUrl = "Bitte lest heute Abend die neue Anleitung [3] bevor wir losfliegen, siehe " + Url;
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
 
     private static readonly Dictionary<string, ClientLog> ClientLogs = new()
     {

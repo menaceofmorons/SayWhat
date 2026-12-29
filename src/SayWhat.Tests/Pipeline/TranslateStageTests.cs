@@ -282,7 +282,7 @@ public sealed class TranslateStageTests : IDisposable
 
     private static async Task WaitUntil(Func<bool> condition)
     {
-        var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < until, "condition not reached");

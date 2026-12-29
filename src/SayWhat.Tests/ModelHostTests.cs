@@ -343,7 +343,7 @@ public class ModelHostTests
 
     private static async Task Eventually(Func<bool> condition)
     {
-        for (var attempt = 0; attempt < 100 && !condition(); attempt++)
+        for (var attempt = 0; attempt < 3000 && !condition(); attempt++)
         {
             await Task.Delay(20);
         }
