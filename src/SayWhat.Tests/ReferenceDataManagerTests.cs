@@ -27,6 +27,7 @@ public sealed class ReferenceDataManagerTests : IAsyncDisposable
     private readonly ConcurrentQueue<DownloadProgress> progress = new();
     private int changes;
     private bool detectorLoads = true;
+    private long freeSpace = long.MaxValue;
 
     public ReferenceDataManagerTests()
     {
@@ -66,6 +67,7 @@ public sealed class ReferenceDataManagerTests : IAsyncDisposable
         Assert.True(File.Exists(folder.DetectorPath));
         Assert.Contains(progress, p => p.ItemId == ModelItem.DetectorId && p.BytesReceived > 0);
         Assert.Contains(progress, p => p.ItemId == ModelItem.ReferenceDataId && p.BytesReceived > 0);
+        Assert.All(progress.Where(p => p.ItemId == ModelItem.ReferenceDataId), p => Assert.Null(p.TotalBytes));
         Assert.Equal([ModelItem.DetectorId, ModelItem.ReferenceDataId], inventory.Items().Select(item => item.Id));
         Assert.Empty(Directory.GetFiles(Path.Combine(folder.Root, "fetch")));
     }
@@ -240,6 +242,51 @@ public sealed class ReferenceDataManagerTests : IAsyncDisposable
         Assert.Contains(Entries(), entry => entry.Contains("could not be replaced"));
     }
 
+    [Theory]
+    [InlineData(ReferenceItem.Detector)]
+    [InlineData(ReferenceItem.ReferenceData)]
+    public async Task InventoryFailure_AfterTheFileIsInPlaceStillReportsItReadyAndRecordsWhy(ReferenceItem item)
+    {
+        if (item == ReferenceItem.Detector)
+        {
+            Import(ships: 3);
+        }
+        else
+        {
+            File.WriteAllBytes(folder.DetectorPath, [1]);
+        }
+
+        using (var connection = state.Connect())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "DROP TABLE model_item";
+            command.ExecuteNonQuery();
+        }
+
+        var manager = Manager();
+        var ready = WhenReady(manager);
+
+        manager.Start();
+        await ready;
+
+        Assert.Equal(item == ReferenceItem.ReferenceData ? 1 : 0, changes);
+        Assert.Contains(Entries(), entry => entry.Contains("not recorded in the inventory"));
+    }
+
+    [Fact]
+    public async Task ReferenceData_WithoutRoomForTheTablesAndTheImportRequestsNothing()
+    {
+        File.WriteAllBytes(folder.DetectorPath, [1]);
+        freeSpace = 32L * 1024 * 1024;
+        var manager = Manager();
+
+        manager.Start();
+        await clock.WaitForDelay(Token);
+
+        Assert.Empty(server.Requests);
+        Assert.Contains(Entries(), entry => entry.Contains("NoDiskSpace"));
+    }
+
     private static Action Once(Action action)
     {
         var done = 0;
@@ -298,7 +345,7 @@ public sealed class ReferenceDataManagerTests : IAsyncDisposable
 
     private ReferenceDataManager Manager()
     {
-        var downloads = new DownloadManager(state, diagnostics, clock, server, _ => long.MaxValue);
+        var downloads = new DownloadManager(state, diagnostics, clock, server, _ => freeSpace);
         downloads.Progressed += progress.Enqueue;
         var manager = new ReferenceDataManager(folder, inventory, downloads, diagnostics, _ => detectorLoads, clock, Small);
         manager.ReferenceDataChanged += () => Interlocked.Increment(ref changes);

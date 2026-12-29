@@ -6,7 +6,8 @@ public sealed record DownloadRequest(
     string ItemId,
     IReadOnlyList<DownloadFile> Files,
     Func<CancellationToken, Task<bool>> LoadCheck,
-    long? ExpectedSize = null);
+    long? ExpectedSize = null,
+    long? RequiredSpace = null);
 
 public sealed record DownloadProgress(string ItemId, long BytesReceived, long? TotalBytes);
 

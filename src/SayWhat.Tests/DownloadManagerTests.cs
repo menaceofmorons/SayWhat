@@ -454,6 +454,37 @@ public sealed class DownloadManagerTests : IDisposable
         Assert.Equal(fits ? 2 : 1, server.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(null, 7999, false)]
+    [InlineData(null, 8000, true)]
+    [InlineData(300L, 7999, false)]
+    [InlineData(300L, 8000, true)]
+    public async Task Download_WithARequiredSpaceChecksItAndKeepsItOutOfTheProgressTotal(
+        long? expectedSize,
+        long available,
+        bool fits)
+    {
+        const string second = "https://dl.fbaipublicfiles.com/fasttext/second.bin";
+        server.Publish(Url, Bytes(100, 1), "\"v1\"");
+        server.Publish(second, Bytes(200, 2), "\"v2\"");
+        freeSpace = available;
+        var request = new DownloadRequest(
+            "set",
+            [new(new Uri(Url), Destination), new(new Uri(second), Destination + ".second")],
+            _ => Task.FromResult(true),
+            expectedSize,
+            RequiredSpace: 8000);
+        var progress = new List<DownloadProgress>();
+        var manager = Manager();
+        manager.Progressed += progress.Add;
+
+        var result = await manager.DownloadAsync(request, Token);
+
+        Assert.Equal(fits ? null : DownloadFailureCause.NoDiskSpace, result.Failure);
+        Assert.Equal(fits ? 2 : 0, server.Requests.Count);
+        Assert.All(progress, p => Assert.Equal(expectedSize, p.TotalBytes));
+    }
+
     private static byte[] Bytes(int length, int seed)
     {
         var bytes = new byte[length];
