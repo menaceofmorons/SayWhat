@@ -1,5 +1,7 @@
 using System.Windows;
+using SayWhat.App.Shell;
 using SayWhat.App.Startup;
+using SayWhat.App.Theme;
 using SayWhat.Core.Diagnostics;
 using SayWhat.Platform.Windows.LogIngest;
 using SayWhat.Platform.Windows.Settings;
@@ -29,10 +31,21 @@ public partial class App : System.Windows.Application
 
         diagnostics = started.Diagnostics;
         unhandledExceptions = new UnhandledExceptions(Dispatcher, started.Diagnostics);
-        if (!unhandledExceptions.TryOpenWindow(() => new MainWindow().Show()))
+        if (!unhandledExceptions.TryOpenWindow(() => OpenMainWindow(started)))
         {
             Shutdown(1);
         }
+    }
+
+    private void OpenMainWindow(StartedServices started)
+    {
+        var appearance = new ShellAppearance(
+            started.Settings,
+            started.SettingsService.Save,
+            Resources,
+            WindowsThemeReader.UsesLightTheme,
+            started.Diagnostics);
+        new MainWindow(appearance).Show();
     }
 
     protected override void OnExit(ExitEventArgs e)

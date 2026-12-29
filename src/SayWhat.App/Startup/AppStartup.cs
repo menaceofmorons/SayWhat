@@ -16,10 +16,11 @@ public sealed class AppStartup(
 {
     public StartedServices? Start()
     {
+        var settingsService = new SettingsService(locations, eveLogFolder, displayLanguage);
         AppSettings settings;
         try
         {
-            settings = new SettingsService(locations, eveLogFolder, displayLanguage).LoadOrCreate();
+            settings = settingsService.LoadOrCreate();
         }
         catch (SettingsException exception)
         {
@@ -35,7 +36,7 @@ public sealed class AppStartup(
 
         var state = OpenState(diagnostics);
         diagnostics.Flush();
-        return new StartedServices(settings, diagnostics, state);
+        return new StartedServices(settings, settingsService, diagnostics, state);
     }
 
     private static TimeSpan CleanUpAge(int days) => TimeSpan.FromDays(Math.Min(days, TimeSpan.MaxValue.Days));

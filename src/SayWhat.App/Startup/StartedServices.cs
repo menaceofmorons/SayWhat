@@ -4,4 +4,4 @@ using SayWhat.Core.Storage;
 
 namespace SayWhat.App.Startup;
 
-public sealed record StartedServices(AppSettings Settings, DiagnosticsLog Diagnostics, StateDatabase? State);
+public sealed record StartedServices(AppSettings Settings, SettingsService SettingsService, DiagnosticsLog Diagnostics, StateDatabase? State);
