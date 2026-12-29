@@ -212,6 +212,150 @@ public sealed class MenuAndShortcutTests : IDisposable
             connected);
     }
 
+    [Theory]
+    [InlineData(Key.OemPlus, 123)]
+    [InlineData(Key.OemMinus, 69)]
+    public void TextSizeShortcut_DoesNothingPastTheEndStep(Key key, int percent)
+    {
+        var (handled, changes) = StaThread.Run(() =>
+        {
+            var appearance = Appearance(percent);
+            var window = new MainWindow(appearance);
+            var count = 0;
+            appearance.Changed += _ => count++;
+            return (window.HandleShortcut(key, ModifierKeys.Control), count);
+        });
+
+        Assert.True(handled);
+        Assert.Equal(0, changes);
+        Assert.Empty(saved);
+    }
+
+    [Theory]
+    [InlineData("CancelButton")]
+    [InlineData("SelectPilotButton")]
+    [InlineData("RetryDownloadsButton")]
+    [InlineData(null)]
+    public void MenuClosedWithoutOk_PutsBackTheViewItOpenedWithAfterAFailedSave(string? button)
+    {
+        var unsaved = new ViewSettings(ViewTheme.Light, 85, AlwaysOnTop: true);
+        var (opened, final) = StaThread.Run(() =>
+        {
+            var appearance = Appearance(save: _ => throw new IOException());
+            appearance.Apply(unsaved);
+            var window = new MenuWindow(appearance, Commands(pilot: true, retry: true));
+            Named<ComboBox>(window, "ThemeComboBox").SelectedValue = ViewTheme.Dark;
+            var before = appearance.Shown;
+            if (button is null)
+            {
+                window.Close();
+            }
+            else
+            {
+                Click(Named<Button>(window, button));
+            }
+
+            return (before, appearance.Shown);
+        });
+
+        Assert.NotEqual(unsaved, opened);
+        Assert.Equal(unsaved, final);
+    }
+
+    [Fact]
+    public void MenuQuitShortcut_ClosesTheMenuAndRequestsQuit()
+    {
+        var (handled, requested, closed) = StaThread.Run(() =>
+        {
+            var window = new MenuWindow(Appearance(), new ShellCommands());
+            var wasClosed = false;
+            window.Closed += (_, _) => wasClosed = true;
+            return (window.HandleShortcut(Key.Q, ModifierKeys.Control), window.Requested, wasClosed);
+        });
+
+        Assert.True(handled);
+        Assert.Equal(ShellCommand.Quit, requested);
+        Assert.True(closed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MenuHelpShortcut_ShowsTheListAndPassesItsQuitOn(bool quit)
+    {
+        var (handled, shown, requested, closed) = StaThread.Run(() =>
+        {
+            var count = 0;
+            var window = new MenuWindow(Appearance(), new ShellCommands())
+            {
+                ShowShortcuts = () =>
+                {
+                    count++;
+                    return quit;
+                },
+            };
+            var wasClosed = false;
+            window.Closed += (_, _) => wasClosed = true;
+            return (window.HandleShortcut(Key.F1, ModifierKeys.None), count, window.Requested, wasClosed);
+        });
+
+        Assert.True(handled);
+        Assert.Equal(1, shown);
+        Assert.Equal(quit ? ShellCommand.Quit : null, requested);
+        Assert.Equal(quit, closed);
+    }
+
+    [Theory]
+    [InlineData(Key.Q, ModifierKeys.Control, true)]
+    [InlineData(Key.Q, ModifierKeys.None, false)]
+    [InlineData(Key.M, ModifierKeys.Control, false)]
+    public void ShortcutWindow_HandlesTheQuitShortcutAlone(Key key, ModifierKeys modifiers, bool quits)
+    {
+        var (handled, requested, closed) = StaThread.Run(() =>
+        {
+            var window = new ShortcutsWindow(new ShellCommands());
+            var wasClosed = false;
+            window.Closed += (_, _) => wasClosed = true;
+            return (window.HandleShortcut(key, modifiers), window.QuitRequested, wasClosed);
+        });
+
+        Assert.Equal(quits, handled);
+        Assert.Equal(quits, requested);
+        Assert.Equal(quits, closed);
+    }
+
+    [Fact]
+    public void Menu_ListsATextSizeOutsideTheStepsAsAnExtraChoice()
+    {
+        var (sizes, size) = StaThread.Run(() =>
+        {
+            var box = Named<ComboBox>(new MenuWindow(Appearance(90), new ShellCommands()), "TextSizeComboBox");
+            return (Texts(box), (int)box.SelectedValue);
+        });
+
+        Assert.Equal(["69 %", "85 %", "90 %", "100 %", "123 %"], sizes);
+        Assert.Equal(90, size);
+    }
+
+    [Fact]
+    public void MenuOk_KeepsTheChangesWhenTheSaveFails()
+    {
+        var (shownTheme, savedTheme, closed) = StaThread.Run(() =>
+        {
+            var appearance = Appearance(save: _ => throw new IOException());
+            var window = new MenuWindow(appearance, new ShellCommands());
+            var wasClosed = false;
+            window.Closed += (_, _) => wasClosed = true;
+            Named<ComboBox>(window, "ThemeComboBox").SelectedValue = ViewTheme.Light;
+            Click(Named<Button>(window, "OkButton"));
+            return (appearance.Shown.Theme, appearance.Saved.Theme, wasClosed);
+        });
+
+        Assert.Equal(ViewTheme.Light, shownTheme);
+        Assert.Equal(ViewTheme.Dark, savedTheme);
+        Assert.True(closed);
+    }
+
     private static ShellCommands Commands(bool pilot, bool retry)
     {
         var commands = new ShellCommands();
@@ -234,10 +378,16 @@ public sealed class MenuAndShortcutTests : IDisposable
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
-    private ShellAppearance Appearance() => new(
-        SettingsDefaults.FirstRun("en", root, Path.Combine(root, "logs"), Path.Combine(root, "models")),
-        saved.Add,
-        new ResourceDictionary(),
-        () => false,
-        new DiagnosticsLog(root, TimeSpan.FromDays(1)));
+    private ShellAppearance Appearance(
+        int textSizePercent = SettingsDefaults.TextSizePercent,
+        Action<AppSettings>? save = null)
+    {
+        var settings = SettingsDefaults.FirstRun("en", root, Path.Combine(root, "logs"), Path.Combine(root, "models"));
+        return new(
+            settings with { View = settings.View with { TextSizePercent = textSizePercent } },
+            save ?? saved.Add,
+            new ResourceDictionary(),
+            () => false,
+            new DiagnosticsLog(root, TimeSpan.FromDays(1)));
+    }
 }

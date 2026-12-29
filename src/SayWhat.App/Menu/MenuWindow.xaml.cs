@@ -12,26 +12,50 @@ public partial class MenuWindow : System.Windows.Window
 {
     private readonly ShellAppearance appearance;
     private readonly ShellCommands commands;
+    private readonly ViewSettings opened;
     private bool saved;
 
     public MenuWindow(ShellAppearance appearance, ShellCommands commands)
     {
         this.appearance = appearance;
         this.commands = commands;
+        opened = appearance.Shown;
+        ShowShortcuts = ShowShortcutsDialog;
         InitializeComponent();
         ApplyText();
         ShowActionButton(SelectPilotButton, ShellCommand.SelectPilot);
         ShowActionButton(RetryDownloadsButton, ShellCommand.RetryDownloads);
-        ShowView(appearance.Shown);
+        ShowView(opened);
     }
 
     public ShellCommand? Requested { get; private set; }
+
+    public Func<bool> ShowShortcuts { get; init; }
+
+    public bool HandleShortcut(Key key, ModifierKeys modifiers)
+    {
+        switch (KeyboardShortcuts.Find(key, modifiers))
+        {
+            case ShellCommand.Quit:
+                Request(ShellCommand.Quit);
+                return true;
+            case ShellCommand.ShowShortcuts:
+                if (ShowShortcuts())
+                {
+                    Request(ShellCommand.Quit);
+                }
+
+                return true;
+            default:
+                return false;
+        }
+    }
 
     protected override void OnClosed(EventArgs e)
     {
         if (!saved)
         {
-            appearance.Revert();
+            appearance.Preview(opened);
         }
 
         base.OnClosed(e);
@@ -102,24 +126,13 @@ public partial class MenuWindow : System.Windows.Window
         Close();
     }
 
-    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    private bool ShowShortcutsDialog()
     {
-        switch (KeyboardShortcuts.Find(e.Key, Keyboard.Modifiers))
-        {
-            case ShellCommand.Quit:
-                e.Handled = true;
-                Request(ShellCommand.Quit);
-                break;
-            case ShellCommand.ShowShortcuts:
-                e.Handled = true;
-                var shortcuts = new ShortcutsWindow(commands) { Owner = this };
-                shortcuts.ShowDialog();
-                if (shortcuts.QuitRequested)
-                {
-                    Request(ShellCommand.Quit);
-                }
-
-                break;
-        }
+        var shortcuts = new ShortcutsWindow(commands) { Owner = this };
+        shortcuts.ShowDialog();
+        return shortcuts.QuitRequested;
     }
+
+    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e) =>
+        e.Handled = HandleShortcut(e.Key, Keyboard.Modifiers);
 }

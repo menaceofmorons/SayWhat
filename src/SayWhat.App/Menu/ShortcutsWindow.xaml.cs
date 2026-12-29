@@ -37,15 +37,20 @@ public partial class ShortcutsWindow : System.Windows.Window
         return [.. rows.Where(row => commands.IsConnected(row.Command)).Select(row => new ShortcutEntry(row.Keys, row.Action))];
     }
 
+    public bool HandleShortcut(Key key, ModifierKeys modifiers)
+    {
+        if (KeyboardShortcuts.Find(key, modifiers) != ShellCommand.Quit)
+        {
+            return false;
+        }
+
+        QuitRequested = true;
+        Close();
+        return true;
+    }
+
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (KeyboardShortcuts.Find(e.Key, Keyboard.Modifiers) == ShellCommand.Quit)
-        {
-            e.Handled = true;
-            QuitRequested = true;
-            Close();
-        }
-    }
+    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e) =>
+        e.Handled = HandleShortcut(e.Key, Keyboard.Modifiers);
 }

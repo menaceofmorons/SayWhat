@@ -77,8 +77,6 @@ public sealed class ShellAppearance
         return true;
     }
 
-    public void Revert() => Preview(Saved);
-
     private void ApplyBrushes(ViewTheme theme)
     {
         var source = new Uri($"/SayWhat;component/Theme/Brushes.{theme}.xaml", UriKind.Relative);
