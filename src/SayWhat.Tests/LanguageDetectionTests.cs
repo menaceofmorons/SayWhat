@@ -169,11 +169,13 @@ public class LanguageDetectionTests
             using var detector = new FastTextLanguageDetector(fixture.ModelPath);
             string[] lines = ["привет", "привет всем", "где вы", "я иду", "не надо", "все на гейт", "кто в флоте", "спасибо за помощь"];
 
+            Assert.True(detector.IsReady);
             foreach (var line in lines)
             {
                 var code = detector.Detect(line).LanguageCode;
 
                 Assert.False(code is "be" or "bg" or "mk", $"{line}: {code}");
+                Assert.True(code is "ru" or "uk", $"{line}: {code ?? "unknown"}");
             }
         }
         finally
