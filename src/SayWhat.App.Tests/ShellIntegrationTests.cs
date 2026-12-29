@@ -87,6 +87,34 @@ public sealed class ShellIntegrationTests : StartupFixture
     }
 
     [Fact]
+    public void WindowShrunkAsFarAsItGoes_StopsAtTheMinimumAndReopensThere()
+    {
+        var origin = OnPrimary(60, 40, 1, 1);
+
+        var (minimum, shrunk, reopened) = StaThread.Run(() =>
+        {
+            var first = Launch();
+            var scale = PresentationSource.FromVisual(first).CompositionTarget.TransformToDevice;
+            var expected = origin with
+            {
+                Width = (int)Math.Round(60 * scale.M11),
+                Height = (int)Math.Round(60 * scale.M22),
+            };
+            Move(first, origin);
+            var smallest = Bounds(first);
+            first.Close();
+
+            var second = Launch();
+            var bounds = Bounds(second);
+            second.Close();
+            return (expected, smallest, bounds);
+        });
+
+        Assert.Equal(minimum, shrunk);
+        Assert.Equal(minimum, reopened);
+    }
+
+    [Fact]
     public void MenuSettingsAndPlacement_SurviveQuitAndRelaunch()
     {
         var target = OnPrimary(40, 30, 700, 500);
