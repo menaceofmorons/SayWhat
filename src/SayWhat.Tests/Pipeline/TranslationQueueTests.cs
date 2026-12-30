@@ -170,7 +170,7 @@ public sealed class TranslationQueueTests : IDisposable
     [Fact]
     public async Task DeadlinePassedWhileTranslating_FailsTheLineCancelsAndDiscardsTheLateResult()
     {
-        var late = new TaskCompletionSource<TranslationResult>();
+        var late = new TaskCompletionSource<TranslationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         engine.Pending = late;
         var slow = Pending(1, deadline: TimeSpan.FromMilliseconds(150));
         var next = Pending(2);
@@ -211,7 +211,7 @@ public sealed class TranslationQueueTests : IDisposable
     public async Task ResultAfterTheLineFailed_NeverChangesIt()
     {
         var pending = Pending(1);
-        var gate = new TaskCompletionSource<TranslationResult>();
+        var gate = new TaskCompletionSource<TranslationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         engine.Pending = gate;
         var stage = Queue();
 
@@ -393,7 +393,7 @@ public sealed class TranslationQueueTests : IDisposable
     [Fact]
     public async Task LinesWaitingForADownloadCountTowardsTheQueueLength()
     {
-        var download = new TaskCompletionSource<PrepareResult>();
+        var download = new TaskCompletionSource<PrepareResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         engine.PrepareFor = _ => new PrepareResult.NeedsDownload(1, download.Task);
         var lines = Enumerable.Range(1, 3).Select(number => Pending(number)).ToList();
         var queue = Queue(SettingsDefaults.Thresholds with { QueueLength = 2 });
@@ -433,8 +433,43 @@ public sealed class TranslationQueueTests : IDisposable
         diagnostics.Flush();
 
         var text = File.ReadAllText(diagnostics.FilePath);
-        Assert.Contains("Engine Lite: Quota: limit reached", text);
+        Assert.Contains("Engine Lite: Quota: engine request failed", text);
         Assert.DoesNotContain("geheimnis", text);
+    }
+
+    [Theory]
+    [InlineData("translate", "Engine Lite: Unavailable: engine request failed")]
+    [InlineData("prepare", "Engine Lite: Unavailable: engine could not prepare")]
+    [InlineData("download", "Engine Lite: Unavailable: engine could not prepare")]
+    public async Task EngineDetailNeverReachesDiagnostics(string stage, string expected)
+    {
+        const string detail = @"Load failed for C:\Users\SomeName\AppData\Local\SayWhat\Models\model.onnx";
+        switch (stage)
+        {
+            case "translate":
+                engine.Respond = _ => TranslationResult.Failure(EngineErrorCategory.Unavailable, detail);
+                break;
+            case "prepare":
+                engine.Prepared = new PrepareResult.Unavailable(detail);
+                break;
+            default:
+                engine.Prepared = new PrepareResult.NeedsDownload(
+                    1, Task.FromResult<PrepareResult>(new PrepareResult.Unavailable(detail)));
+                break;
+        }
+
+        var diagnostics = new DiagnosticsLog(directory, TimeSpan.FromDays(1));
+        var queue = Queue(diagnostics: diagnostics);
+
+        queue.Submit(Pending(1));
+        await Settled(1);
+        await queue.DisposeAsync();
+        diagnostics.Flush();
+
+        var text = File.ReadAllText(diagnostics.FilePath);
+        Assert.Contains(expected, text);
+        Assert.DoesNotContain("SomeName", text);
+        Assert.DoesNotContain("model.onnx", text);
     }
 
     [Fact]
