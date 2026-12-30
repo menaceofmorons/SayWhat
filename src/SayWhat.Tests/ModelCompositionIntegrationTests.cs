@@ -214,6 +214,11 @@ public sealed class ModelCompositionIntegrationTests : IAsyncDisposable
 
         public string Translate(string text, CancellationToken cancellation)
         {
+            if (text == LiteEngine.WarmUpLine)
+            {
+                return text;
+            }
+
             if (cancellation.WaitHandle.WaitOne(TimeSpan.FromSeconds(60)))
             {
                 stopped.Set();

@@ -20,6 +20,8 @@ public sealed class ModelCompositionLiveTests : IDisposable
     private const int WarmUpCycles = 30;
     private const int Window = 15;
     private const long AllowedGrowthBytes = 60 * Mb;
+    private const double LeastCountedShare = 0.85;
+    private const double MostCountedShare = 1.25;
 
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(10);
 
@@ -83,16 +85,14 @@ public sealed class ModelCompositionLiveTests : IDisposable
         var engine = services.CreateLiteEngine(settings.Thresholds, lite);
         var before = Sample();
 
-        var pivot = await engine.Translate(Sentence, "de", "ru", Token);
+        var direct = await engine.Translate(Sentence, "de", "en", Token);
+        Assert.True(direct.IsSuccess, direct.Error?.Detail);
+        AssertCountedMatchesWorkingSet(services, "direct", [new("de", "en")], before);
 
+        var pivot = await engine.Translate(Sentence, "de", "ru", Token);
         Assert.True(pivot.IsSuccess, pivot.Error?.Detail);
-        var after = Sample();
-        var counted = services.Host!.LoadedBytes;
-        var files = services.Folder.SizeOf(new("de", "en")) + services.Folder.SizeOf(new("en", "ru"));
-        report.Add(
-            $"pivot on a later launch: counted {counted / Mb} MB, files {files / Mb} MB, " +
-            $"working set growth {(after.WorkingSet - before.WorkingSet) / Mb} MB, private growth {(after.Private - before.Private) / Mb} MB");
-        Assert.True(counted > files, $"counted {counted / Mb} MB for {files / Mb} MB of files");
+        Assert.Equal(["lite/de-en", "lite/en-ru"], services.Host!.LoadedKeys.Order().ToArray());
+        AssertCountedMatchesWorkingSet(services, "pivot", [new("de", "en"), new("en", "ru")], before);
 
         var samples = new long[WarmUpCycles + (2 * Window)];
         for (var cycle = 0; cycle < samples.Length; cycle++)
@@ -110,6 +110,24 @@ public sealed class ModelCompositionLiveTests : IDisposable
         var series = string.Join(", ", samples.Select(bytes => bytes / Mb));
         report.Add($"private MB after each load and unload of the pivot: {series}");
         Assert.True(late - early < AllowedGrowthBytes, $"private MB per cycle: {series}");
+    }
+
+    private void AssertCountedMatchesWorkingSet(
+        ModelServices services,
+        string route,
+        LanguagePair[] pairs,
+        (long WorkingSet, long Private) before)
+    {
+        var after = Sample();
+        var counted = services.Host!.LoadedBytes;
+        var files = pairs.Sum(services.Folder.SizeOf);
+        var workingSet = after.WorkingSet - before.WorkingSet;
+        var figures =
+            $"{route} on a later launch: counted {counted / Mb} MB, working set growth {workingSet / Mb} MB, " +
+            $"private growth {(after.Private - before.Private) / Mb} MB, files {files / Mb} MB";
+        report.Add(figures);
+        Assert.True(counted >= workingSet * LeastCountedShare, figures);
+        Assert.True(counted <= workingSet * MostCountedShare, figures);
     }
 
     private static async Task Start(ModelServices services)
