@@ -282,6 +282,21 @@ public sealed class ChannelViewTests
         Assert.True(large > small * 1.5);
     }
 
+    [Fact]
+    public void Lines_AreDrawnInTheChannelFont()
+    {
+        var families = StaThread.Run(() =>
+        {
+            var row = Descendants<HangingLineText>(Shown(1)).Single();
+            return GlyphRuns(VisualTreeHelper.GetDrawing(row))
+                .SelectMany(run => run.GlyphTypeface.FamilyNames.Values)
+                .Distinct()
+                .ToArray();
+        });
+
+        Assert.Equal(["Bahnschrift"], families);
+    }
+
     private static Line Make(int sequence, LineState state = LineState.PassThrough) => new(
         new LineId(sequence, sequence * 100L),
         "2026.01.01 12:00:00",
