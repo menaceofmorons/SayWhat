@@ -40,6 +40,7 @@ public sealed class HostRun(
             warning => writer.WriteLine($"[host] warning {warning.Kind}{LineSuffix(warning.LineId)}"));
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void PrintFault(SessionFault fault) => writer.WriteLine($"[host] fault {fault.Component} {fault.ExceptionType}");
+        store.Faulted += PrintFault;
         ingest.Faulted += PrintFault;
         front.Faulted += PrintFault;
         stage.Faulted += PrintFault;
@@ -67,6 +68,7 @@ public sealed class HostRun(
             watcher.Dispose();
             await front.DisposeAsync().ConfigureAwait(false);
             await stage.DisposeAsync().ConfigureAwait(false);
+            await store.FlushAsync(CancellationToken.None).ConfigureAwait(false);
             printer.Complete();
         }
 
