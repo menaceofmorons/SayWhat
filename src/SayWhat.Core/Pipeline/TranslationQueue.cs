@@ -13,6 +13,8 @@ public sealed class TranslationQueue : IAsyncDisposable
     public const string Component = "TranslationQueue";
 
     private const string MaximumWaitCause = "maximum wait passed";
+    private const string RequestFailedCause = "engine request failed";
+    private const string PrepareFailedCause = "engine could not prepare";
 
     private readonly LineHold lines;
     private readonly RulesEngine rules;
@@ -280,7 +282,7 @@ public sealed class TranslationQueue : IAsyncDisposable
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {
-            return new Settlement(pending, null, result.Error!.Category, item.Lane.Name, result.Error.Detail);
+            return new Settlement(pending, null, result.Error!.Category, item.Lane.Name, RequestFailedCause);
         }
 
         var restored = TermProtector.Restore(pending.Protected, result.Text);
@@ -294,7 +296,7 @@ public sealed class TranslationQueue : IAsyncDisposable
         var (category, cause) = prepared switch
         {
             PrepareResult.NoModel => (EngineErrorCategory.NoModel, (string?)null),
-            PrepareResult.Unavailable unavailable => (EngineErrorCategory.Unavailable, unavailable.Detail),
+            PrepareResult.Unavailable => (EngineErrorCategory.Unavailable, PrepareFailedCause),
             _ => (EngineErrorCategory.Unavailable, "model not downloaded"),
         };
         return new Settlement(item.Pending, null, category, item.Lane.Name, cause);
