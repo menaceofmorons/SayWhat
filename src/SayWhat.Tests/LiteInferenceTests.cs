@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.ML.Tokenizers;
 using SayWhat.Engines.Lite;
 
@@ -36,7 +37,7 @@ public class LiteInferenceTests
         var model = new StubModel([30, 31, 32, EndId]);
         var inference = new LiteInference(Tokeniser(), model);
 
-        Assert.Equal([30, 31, 32], inference.GenerateIds([10, EndId]));
+        Assert.Equal([30, 31, 32], inference.GenerateIds([10, EndId], TestContext.Current.CancellationToken));
         Assert.Equal([PadId, 30, 31, 32], model.StepInputs);
     }
 
@@ -46,16 +47,71 @@ public class LiteInferenceTests
         var model = new StubModel([PadId, EndId], padIsHighest: true);
         var inference = new LiteInference(Tokeniser(), model);
 
-        Assert.Empty(inference.GenerateIds([EndId]));
+        Assert.Empty(inference.GenerateIds([EndId], TestContext.Current.CancellationToken));
     }
 
     [Fact]
-    public void Greedy_decoding_stops_at_the_maximum_length()
+    public void Output_reaching_the_maximum_length_is_rejected_instead_of_truncated()
     {
         var model = new StubModel(Enumerable.Repeat(30, 50).ToArray());
         var inference = new LiteInference(Tokeniser(), model, maxLength: 5);
 
-        Assert.Equal(Enumerable.Repeat(30, 5), inference.GenerateIds([EndId]));
+        Assert.Throws<InvalidDataException>(() => inference.GenerateIds([EndId], TestContext.Current.CancellationToken));
+        Assert.Equal(5, model.StepInputs.Count);
+        Assert.True(model.Disposed);
+    }
+
+    [Fact]
+    public void Output_ending_just_below_the_maximum_length_is_returned_whole()
+    {
+        var model = new StubModel([30, 30, 30, 30, EndId]);
+        var inference = new LiteInference(Tokeniser(), model, maxLength: 5);
+
+        Assert.Equal([30, 30, 30, 30], inference.GenerateIds([EndId], TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public void Input_longer_than_the_maximum_length_never_reaches_the_model(int inputLength, bool accepted)
+    {
+        var model = new StubModel([EndId]);
+        var inference = new LiteInference(Tokeniser(), model, maxLength: 5);
+        var input = Enumerable.Repeat(10, inputLength - 1).Append(EndId).ToArray();
+
+        var error = Record.Exception(() => inference.GenerateIds(input, TestContext.Current.CancellationToken));
+
+        Assert.Equal(accepted, error is null);
+        Assert.Equal(accepted, model.Encoded);
+        Assert.True(accepted || error is InvalidDataException);
+    }
+
+    [Fact]
+    public void Cancellation_during_decoding_stops_before_the_next_step()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var model = new StubModel(Enumerable.Repeat(30, 50).ToArray(), onStep: steps =>
+        {
+            if (steps == 3)
+            {
+                cancellation.Cancel();
+            }
+        });
+        var inference = new LiteInference(Tokeniser(), model);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => inference.Translate("hello", cancellation.Token));
+        Assert.Equal(3, model.StepInputs.Count);
+        Assert.True(model.Disposed);
+    }
+
+    [Fact]
+    public void An_already_cancelled_request_never_reaches_the_model()
+    {
+        var model = new StubModel([EndId]);
+        var inference = new LiteInference(Tokeniser(), model);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => inference.Translate("hello", new CancellationToken(canceled: true)));
+        Assert.False(model.Encoded);
     }
 
     [Fact]
@@ -64,14 +120,14 @@ public class LiteInferenceTests
         var model = new StubModel([30, 31, 32, EndId]);
         var inference = new LiteInference(Tokeniser(), model);
 
-        Assert.Equal("hi there!", inference.Translate("hello"));
+        Assert.Equal("hi there!", inference.Translate("hello", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public void Decoding_is_released_after_generation()
     {
         var model = new StubModel([EndId]);
-        new LiteInference(Tokeniser(), model).GenerateIds([EndId]);
+        new LiteInference(Tokeniser(), model).GenerateIds([EndId], TestContext.Current.CancellationToken);
 
         Assert.True(model.Disposed);
     }
@@ -115,12 +171,93 @@ public class LiteInferenceTests
             files["onnx/decoder_model_merged_quantized.onnx"]);
         var inference = new LiteInference(tokeniser, model);
 
-        var first = inference.Translate(line);
-        var second = inference.Translate(line);
+        var first = inference.Translate(line, TestContext.Current.CancellationToken);
+        var second = inference.Translate(line, TestContext.Current.CancellationToken);
 
         Assert.False(string.IsNullOrWhiteSpace(first));
         Assert.Equal(first, second);
         Assert.True(expected.Any(word => first.Contains(word, StringComparison.OrdinalIgnoreCase)), $"{pair}: {first}");
+    }
+
+    [Fact]
+    public async Task Live_cancelling_a_long_decode_stops_it_early()
+    {
+        using var translator = await LiveTranslator("de-en");
+        var line = string.Join(' ', Enumerable.Repeat("Das Wetter ist heute sehr schön, wir gehen morgen ins Kino.", 20));
+        var full = Stopwatch.StartNew();
+        translator.Translate(line, TestContext.Current.CancellationToken);
+        full.Stop();
+
+        using var cancellation = new CancellationTokenSource(full.Elapsed / 10);
+        var cancelled = Stopwatch.StartNew();
+        Assert.ThrowsAny<OperationCanceledException>(() => translator.Translate(line, cancellation.Token));
+        cancelled.Stop();
+
+        Assert.True(cancelled.Elapsed < full.Elapsed / 2, $"cancelled {cancelled.Elapsed}, full {full.Elapsed}");
+        Assert.False(string.IsNullOrWhiteSpace(translator.Translate("Guten Morgen", TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task Live_line_longer_than_the_model_takes_is_rejected_and_the_model_stays_usable()
+    {
+        using var translator = await LiveTranslator("de-en");
+        var line = string.Join(' ', Enumerable.Repeat("Das Wetter ist heute sehr schön.", 200));
+
+        Assert.Throws<InvalidDataException>(() => translator.Translate(line, TestContext.Current.CancellationToken));
+        Assert.False(string.IsNullOrWhiteSpace(translator.Translate("Guten Morgen", TestContext.Current.CancellationToken)));
+    }
+
+    [Theory]
+    [InlineData("de-en", "Ｇｕｔｅｎ　Ｍｏｒｇｅｎ！")]
+    [InlineData("zh-en", "你好，今天天气很好。")]
+    [InlineData("ja-en", "ｺﾝﾆﾁﾊ　１２３")]
+    [InlineData("de-en", "🚀🛸 ᚠᚢᚦ 𓀀")]
+    [InlineData("ru-en", "Привет 🚀 \uD800 мир")]
+    public async Task Live_unusual_input_returns_a_translation_or_is_rejected(string pair, string line)
+    {
+        using var translator = await LiveTranslator(pair);
+
+        var output = "";
+        var error = Record.Exception(() => output = translator.Translate(line, TestContext.Current.CancellationToken));
+
+        Assert.True(error is null or InvalidDataException or ArgumentException, $"{error}");
+        Assert.True(error is not null || output is not null);
+    }
+
+    [Fact]
+    public async Task Live_line_at_the_maximum_input_length_returns_a_translation_or_is_rejected_by_the_length_rule()
+    {
+        var files = await ModelTestCache.TryGetAllAsync("de-en", LiteEngine.RequiredFiles.ToArray());
+        Assert.SkipUnless(files is not null, "model files not in the local test cache");
+        var tokeniser = LiteTokeniser.Load(files["source.spm"], files["target.spm"], files["vocab.json"]);
+        using var model = new OnnxSeq2SeqModel(files[LiteEngine.EncoderFile], files[LiteEngine.DecoderFile]);
+        var inference = new LiteInference(tokeniser, model);
+        var word = tokeniser.Encode("Haus").SkipLast(1).ToArray();
+        var input = Enumerable.Range(0, LiteInference.DefaultMaxLength - 1)
+            .Select(index => word[index % word.Length])
+            .Append(tokeniser.EndOfSentenceId)
+            .ToArray();
+
+        var error = Record.Exception(() => inference.GenerateIds(input, TestContext.Current.CancellationToken));
+
+        Assert.True(error is null or InvalidDataException, $"{error}");
+    }
+
+    [Fact]
+    public async Task Live_full_width_text_encodes_like_its_half_width_form()
+    {
+        var files = await ModelTestCache.TryGetAllAsync("de-en", LiteEngine.RequiredFiles.ToArray());
+        Assert.SkipUnless(files is not null, "model files not in the local test cache");
+        var tokeniser = LiteTokeniser.Load(files["source.spm"], files["target.spm"], files["vocab.json"]);
+
+        Assert.Equal(tokeniser.Encode("Guten Morgen! 123"), tokeniser.Encode("Ｇｕｔｅｎ　Ｍｏｒｇｅｎ！　１２３"));
+    }
+
+    private static async Task<ILitePairTranslator> LiveTranslator(string pair)
+    {
+        var files = await ModelTestCache.TryGetAllAsync(pair, LiteEngine.RequiredFiles.ToArray());
+        Assert.SkipUnless(files is not null, "model files not in the local test cache");
+        return LitePairTranslator.Load(Path.GetDirectoryName(files[LiteEngine.SourceTokeniserFile])!);
     }
 
     private static LiteTokeniser Tokeniser()
@@ -150,7 +287,7 @@ public class LiteInferenceTests
     private static SentencePieceTokenizer Create((string Piece, float Score)[] pieces) =>
         SentencePieceTokenizer.Create(pieces, unkId: 0, addBeginningOfSentence: false, addEndOfSentence: false);
 
-    private sealed class StubModel(int[] script, bool padIsHighest = false) : ISeq2SeqModel
+    private sealed class StubModel(int[] script, bool padIsHighest = false, Action<int>? onStep = null) : ISeq2SeqModel
     {
         public int[] Script { get; } = script;
 
@@ -159,15 +296,24 @@ public class LiteInferenceTests
 
         public bool Disposed { get; private set; }
 
-        public ISeq2SeqDecoding Encode(IReadOnlyList<int> inputIds) => new Decoding(this);
+        public bool Encoded { get; private set; }
+
+        private Action<int>? OnStep { get; } = onStep;
+
+        public ISeq2SeqDecoding Encode(IReadOnlyList<int> inputIds, CancellationToken cancellation = default)
+        {
+            Encoded = true;
+            return new Decoding(this);
+        }
 
         private sealed class Decoding(StubModel owner) : ISeq2SeqDecoding
         {
-            public ReadOnlyMemory<float> Step(int tokenId)
+            public ReadOnlyMemory<float> Step(int tokenId, CancellationToken cancellation = default)
             {
                 var logits = new float[VocabularySize];
                 var target = owner.Script[owner.StepInputs.Count];
                 owner.StepInputs.Add(tokenId);
+                owner.OnStep?.Invoke(owner.StepInputs.Count);
                 logits[target] = 1f;
                 if (owner.PadIsHighest)
                 {
@@ -179,5 +325,51 @@ public class LiteInferenceTests
 
             public void Dispose() => owner.Disposed = true;
         }
+    }
+}
+
+[Collection(SerialMemoryCollection.Name)]
+public class LiteInferenceMemoryTests
+{
+    private const int WarmUpCycles = 30;
+    private const int Window = 15;
+    private const long AllowedGrowthBytes = 30L * 1024 * 1024;
+
+    [Fact]
+    public async Task Live_repeated_load_and_dispose_levels_off()
+    {
+        var files = await ModelTestCache.TryGetAllAsync("de-en", LiteEngine.RequiredFiles.ToArray());
+        Assert.SkipUnless(files is not null, "model files not in the local test cache");
+        var folder = Path.GetDirectoryName(files[LiteEngine.SourceTokeniserFile])!;
+
+        var samples = new long[WarmUpCycles + (2 * Window)];
+        for (var cycle = 0; cycle < samples.Length; cycle++)
+        {
+            using (var translator = LitePairTranslator.Load(folder))
+            {
+                translator.Translate("Das Wetter ist heute sehr schön, wir gehen morgen ins Kino.");
+            }
+
+            samples[cycle] = PrivateBytesAfterCollection();
+        }
+
+        var early = samples.Skip(WarmUpCycles).Take(Window).Max();
+        var late = samples.TakeLast(Window).Max();
+        var report = string.Join(", ", samples.Select(bytes => bytes / (1024 * 1024)));
+        if (Environment.GetEnvironmentVariable("SAYWHAT_LIVE_REPORT") is { Length: > 0 } path)
+        {
+            await File.AppendAllTextAsync(path, $"private MB per cycle: {report}{Environment.NewLine}", TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(late - early < AllowedGrowthBytes, $"private MB per cycle: {report}");
+    }
+
+    private static long PrivateBytesAfterCollection()
+    {
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        using var process = Process.GetCurrentProcess();
+        return process.PrivateMemorySize64;
     }
 }

@@ -73,6 +73,33 @@ public class LiteTokeniserTests
         Assert.Equal(0, ids[^1]);
     }
 
+    [Theory]
+    [InlineData("ｈｅｌｌｏ　ｗｏｒｌｄ")]
+    [InlineData("🚀𓀀")]
+    [InlineData("hello \uD800")]
+    public void Encode_of_full_width_and_unmapped_characters_uses_unknown_and_ends_with_end_of_sentence(string text)
+    {
+        var tokeniser = Synthetic();
+
+        var ids = tokeniser.Encode(text);
+
+        Assert.Contains(tokeniser.UnknownId, ids);
+        Assert.Equal(tokeniser.EndOfSentenceId, ids[^1]);
+    }
+
+    [Fact]
+    public void Encode_maps_a_byte_fallback_piece_missing_from_the_vocabulary_to_unknown()
+    {
+        var source = Tokeniser([("<unk>", 0f), ("<s>", 0f), ("</s>", 0f), ("▁", -1f), ("<0xC3>", -2f), ("<0xA9>", -2f)]);
+        var vocabulary = new Dictionary<string, int> { ["</s>"] = 0, ["<unk>"] = 1, ["<pad>"] = 99, ["▁"] = 10 };
+        var tokeniser = new LiteTokeniser(source, Tokeniser(SyntheticTargetPieces), vocabulary);
+
+        var ids = tokeniser.Encode("é");
+
+        Assert.Contains(tokeniser.UnknownId, ids);
+        Assert.Equal(tokeniser.EndOfSentenceId, ids[^1]);
+    }
+
     [Fact]
     public void Decode_joins_target_pieces_and_drops_end_of_sentence_and_padding()
     {

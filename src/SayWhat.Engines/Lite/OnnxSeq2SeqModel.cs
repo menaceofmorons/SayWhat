@@ -72,17 +72,19 @@ public sealed class OnnxSeq2SeqModel : ISeq2SeqModel, IDisposable
         return layout;
     }
 
-    public ISeq2SeqDecoding Encode(IReadOnlyList<int> inputIds)
+    public ISeq2SeqDecoding Encode(IReadOnlyList<int> inputIds, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(inputIds);
         var length = inputIds.Count;
         var ids = new DenseTensor<long>(inputIds.Select(id => (long)id).ToArray(), [1, length]);
         var mask = new DenseTensor<long>(Enumerable.Repeat(1L, length).ToArray(), [1, length]);
-        using var results = encoder.Run(
-        [
-            NamedOnnxValue.CreateFromTensor(EncoderIdsInput, ids),
-            NamedOnnxValue.CreateFromTensor(AttentionMaskInput, mask),
-        ]);
+        using var results = Run(
+            encoder,
+            [
+                NamedOnnxValue.CreateFromTensor(EncoderIdsInput, ids),
+                NamedOnnxValue.CreateFromTensor(AttentionMaskInput, mask),
+            ],
+            cancellation);
         var state = Copy(results.First(result => result.Name == EncoderStateOutput).AsTensor<float>());
         return new Decoding(this, mask, state);
     }
@@ -91,6 +93,24 @@ public sealed class OnnxSeq2SeqModel : ISeq2SeqModel, IDisposable
     {
         encoder.Dispose();
         decoder.Dispose();
+    }
+
+    private static IDisposableReadOnlyCollection<DisposableNamedOnnxValue> Run(
+        InferenceSession session,
+        IReadOnlyCollection<NamedOnnxValue> inputs,
+        CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        using var options = new RunOptions();
+        using var stop = cancellation.Register(() => options.Terminate = true);
+        try
+        {
+            return session.Run(inputs, session.OutputNames, options);
+        }
+        catch (OnnxRuntimeException exception) when (cancellation.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("Inference was cancelled", exception, cancellation);
+        }
     }
 
     private static DenseTensor<float> Copy(Tensor<float> source) =>
@@ -102,7 +122,7 @@ public sealed class OnnxSeq2SeqModel : ISeq2SeqModel, IDisposable
     {
         private Dictionary<string, DenseTensor<float>>? cache;
 
-        public ReadOnlyMemory<float> Step(int tokenId)
+        public ReadOnlyMemory<float> Step(int tokenId, CancellationToken cancellation = default)
         {
             var useCache = cache is not null;
             var inputs = new List<NamedOnnxValue>
@@ -120,7 +140,7 @@ public sealed class OnnxSeq2SeqModel : ISeq2SeqModel, IDisposable
                 inputs.Add(NamedOnnxValue.CreateFromTensor(entry.Past, tensor));
             }
 
-            using var results = owner.decoder.Run(inputs);
+            using var results = Run(owner.decoder, inputs, cancellation);
             var next = new Dictionary<string, DenseTensor<float>>();
             foreach (var entry in owner.cacheLayout)
             {

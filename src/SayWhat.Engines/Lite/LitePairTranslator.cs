@@ -25,5 +25,7 @@ public sealed class LitePairTranslator : ILitePairTranslator
 
     public string Translate(string text) => inference.Translate(text);
 
+    string ILitePairTranslator.Translate(string text, CancellationToken cancellation) => inference.Translate(text, cancellation);
+
     public void Dispose() => model.Dispose();
 }
