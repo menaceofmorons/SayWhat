@@ -28,7 +28,8 @@ metadata:
 - A `Dispatcher.UnhandledException` handler that sets `Handled` can swallow a failure inside `Window.Show()`; do not mark exceptions handled while a window is opening. (WS-2.1)
 - WPF `ResourceDictionary` files load in tests with no `Application` through `Application.LoadComponent(new Uri("/SayWhat;component/...", UriKind.Relative))`. (WS-2.2)
 - WPF dialogs can be tested without showing them: construct on an STA thread, read controls with `FindName`, click with `RaiseEvent`; `Close()` still raises `Closed`. (WS-2.2)
-- Tests that `Show()` a window with `WindowChrome` must not run in parallel with other window tests ("concurrent update" from WPF shared state): put them in a collection with `DisableParallelization = true`. (WS-2.2)
+- `Application.LoadComponent` (run by every `InitializeComponent`) is not thread-safe: a concurrent first load breaks that XAML for the rest of the process. `SayWhat.App.Tests` runs one test at a time (`TestAssembly.cs`); keep it, and window tests need no collection of their own. (WS-2.7)
+- xunit.v3 4.0.3 rejects `CollectionBehavior(DisableTestParallelization)`: use `[assembly: Parallelization(Mode = ParallelMode.None)]`. (WS-2.7)
 - A test STA thread that creates WPF windows must shut down its dispatcher (use `StaThread.cs`), or the run exits 1 with "Foreground threads were left running" while every test passes. (WS-2.2)
 
 ### Conventions
