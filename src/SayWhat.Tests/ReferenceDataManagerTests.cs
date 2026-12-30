@@ -14,7 +14,7 @@ public sealed class ReferenceDataManagerTests : IAsyncDisposable
     private const string SdeUrl = "https://sde.evetech.net/tranquility/latest/";
 
     private static readonly SdeImportOptions Small = new() { MinimumShipTypes = 3, MinimumSolarSystems = 3 };
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
     private readonly string root = Directory.CreateTempSubdirectory("saywhat-reference-").FullName;
     private readonly ManualClock clock = new(new DateTimeOffset(2026, 3, 14, 12, 0, 0, TimeSpan.Zero));

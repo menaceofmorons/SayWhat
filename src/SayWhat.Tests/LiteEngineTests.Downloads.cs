@@ -170,11 +170,23 @@ public sealed partial class LiteEngineTests
             () => host,
             _ => new CancellableTranslator(stopped),
             TimeSpan.FromMilliseconds(200));
+        await engine.Translate("load", "de", "en", Token);
+        await UntilLoaded(host, "lite/de-en");
 
-        var result = await engine.Translate("hi", "de", "en", Token);
+        var result = await engine.Translate(CancellableTranslator.BlockingLine, "de", "en", Token);
 
         Assert.Equal(EngineErrorCategory.Timeout, result.Error!.Category);
         Assert.True(stopped.Wait(TimeSpan.FromSeconds(30), Token));
+    }
+
+    private static async Task UntilLoaded(ModelHost host, string key)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(60));
+        while (!host.LoadedKeys.Contains(key) || host.IsLoading(key))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), limit.Token);
+        }
     }
 
     [Fact]
@@ -196,11 +208,13 @@ public sealed partial class LiteEngineTests
 
     private sealed class CancellableTranslator(ManualResetEventSlim stopped) : ILitePairTranslator
     {
+        public const string BlockingLine = "hi";
+
         public string Translate(string text) => throw new InvalidOperationException("called without a token");
 
         public string Translate(string text, CancellationToken cancellation)
         {
-            if (text == LiteEngine.WarmUpLine)
+            if (text != BlockingLine)
             {
                 return text;
             }
