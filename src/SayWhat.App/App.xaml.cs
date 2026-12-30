@@ -1,4 +1,5 @@
 using System.Windows;
+using SayWhat.App.Session;
 using SayWhat.App.Startup;
 using SayWhat.App.Theme;
 using SayWhat.Core.Diagnostics;
@@ -13,6 +14,7 @@ public partial class App : System.Windows.Application
 {
     private UnhandledExceptions? unhandledExceptions;
     private DiagnosticsLog? diagnostics;
+    private SessionWiring? session;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -37,13 +39,26 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private void OpenMainWindow(StartedServices started) =>
-        MainWindowComposition
-            .Create(started, Resources, WindowsThemeReader.UsesLightTheme, new WindowsMonitorList())
-            .Show();
+    private void OpenMainWindow(StartedServices started)
+    {
+        var window = MainWindowComposition
+            .Create(started, Resources, WindowsThemeReader.UsesLightTheme, new WindowsMonitorList());
+        if (started.State is { } state)
+        {
+            var parts = SessionParts.Create(started.Settings, state, started.Diagnostics);
+            session = SessionWiring.Attach(window, started.Settings, started.Diagnostics, parts);
+        }
+
+        window.Show();
+    }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (session is { } running)
+        {
+            Task.Run(() => running.DisposeAsync().AsTask()).GetAwaiter().GetResult();
+        }
+
         unhandledExceptions?.Dispose();
         diagnostics?.Flush();
         base.OnExit(e);

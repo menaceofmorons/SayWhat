@@ -17,20 +17,23 @@
                 Click="Close_Click" />
         <TabControl>
             <TabItem x:Name="ShortcutsTab">
-                <ItemsControl x:Name="Entries" Margin="12" Grid.IsSharedSizeScope="True">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0,0,0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Keys" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Keys}" FontWeight="Bold" Margin="0,0,16,0" />
-                                <TextBlock Grid.Column="1" Text="{Binding Action}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <StackPanel Margin="12">
+                    <TextBlock x:Name="PilotAndChannelText" Margin="0,0,0,12" />
+                    <ItemsControl x:Name="Entries" Grid.IsSharedSizeScope="True">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="Keys" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Keys}" FontWeight="Bold" Margin="0,0,16,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Action}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </TabItem>
         </TabControl>
     </DockPanel>

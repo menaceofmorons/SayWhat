@@ -13,10 +13,12 @@ public partial class MenuWindow : System.Windows.Window
     private readonly ShellAppearance appearance;
     private readonly ShellCommands commands;
     private readonly ViewSettings opened;
+    private readonly ShownSession session;
     private bool saved;
 
-    public MenuWindow(ShellAppearance appearance, ShellCommands commands)
+    public MenuWindow(ShellAppearance appearance, ShellCommands commands, ShownSession? session = null)
     {
+        this.session = session ?? new ShownSession();
         this.appearance = appearance;
         this.commands = commands;
         opened = appearance.Shown;
@@ -24,6 +26,7 @@ public partial class MenuWindow : System.Windows.Window
         InitializeComponent();
         FontSize = ShellAppearance.BaseFontSize;
         ApplyText();
+        this.session.ShowIn(PilotAndChannelText, this);
         ShowActionButton(SelectPilotButton, ShellCommand.SelectPilot);
         ShowActionButton(RetryDownloadsButton, ShellCommand.RetryDownloads);
         ShowView(opened);
@@ -129,7 +132,7 @@ public partial class MenuWindow : System.Windows.Window
 
     private bool ShowShortcutsDialog()
     {
-        var shortcuts = new ShortcutsWindow(commands) { Owner = this };
+        var shortcuts = new ShortcutsWindow(commands, session) { Owner = this };
         shortcuts.ShowDialog();
         return shortcuts.QuitRequested;
     }

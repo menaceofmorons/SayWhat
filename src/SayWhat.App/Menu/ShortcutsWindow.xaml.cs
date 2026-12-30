@@ -9,7 +9,7 @@ public sealed record ShortcutEntry(string Keys, string Action);
 
 public partial class ShortcutsWindow : System.Windows.Window
 {
-    public ShortcutsWindow(ShellCommands commands)
+    public ShortcutsWindow(ShellCommands commands, ShownSession? session = null)
     {
         InitializeComponent();
         FontSize = ShellAppearance.BaseFontSize;
@@ -17,6 +17,7 @@ public partial class ShortcutsWindow : System.Windows.Window
         ShortcutsTab.Header = Strings.ShortcutsTitle;
         CloseButton.Content = Strings.ShortcutsClose;
         Entries.ItemsSource = EntriesFor(commands);
+        (session ?? new ShownSession()).ShowIn(PilotAndChannelText, this);
     }
 
     public bool QuitRequested { get; private set; }
