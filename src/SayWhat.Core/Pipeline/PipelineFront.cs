@@ -13,11 +13,10 @@ public sealed class PipelineFront : IAsyncDisposable
 {
     public const string Component = "PipelineFront";
 
-    public const string ShipNameLanguage = ReferenceDatabase.DefaultShipLanguage;
-
     private readonly LineHold lines;
     private readonly ReferenceDatabase? reference;
     private readonly string targetLanguage;
+    private readonly string shipNameLanguage;
     private readonly double confidenceCutoff;
     private readonly TimeSpan maximumWait;
     private readonly TimeSpan pauseThreshold;
@@ -43,12 +42,14 @@ public sealed class PipelineFront : IAsyncDisposable
         Action<PendingTranslation> handOff,
         TimeProvider? clock = null,
         ThresholdSettings? thresholds = null,
-        Func<long, TimeSpan?>? estimateDownload = null)
+        Func<long, TimeSpan?>? estimateDownload = null,
+        string shipNameLanguage = ReferenceDatabase.DefaultShipLanguage)
     {
         lines = LineHold.For(store ?? throw new ArgumentNullException(nameof(store)));
         this.detector = detector ?? throw new ArgumentNullException(nameof(detector));
         this.reference = reference;
         this.targetLanguage = targetLanguage ?? throw new ArgumentNullException(nameof(targetLanguage));
+        this.shipNameLanguage = shipNameLanguage ?? throw new ArgumentNullException(nameof(shipNameLanguage));
         this.translationEnabled = translationEnabled;
         this.handOff = handOff ?? throw new ArgumentNullException(nameof(handOff));
         this.clock = clock ?? TimeProvider.System;
@@ -272,7 +273,7 @@ public sealed class PipelineFront : IAsyncDisposable
             return;
         }
 
-        var protectedLine = TermProtector.Protect(parsed.Text, language, targetLanguage, reference, ShipNameLanguage);
+        var protectedLine = TermProtector.Protect(parsed.Text, language, targetLanguage, reference, shipNameLanguage);
         handOff(new PendingTranslation(line, protectedLine, language, targetLanguage));
     }
 

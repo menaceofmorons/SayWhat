@@ -37,6 +37,7 @@ public sealed class SessionManager : IAsyncDisposable
             services.Diagnostics);
         services.ReferenceData.ReadinessChanged += OnReadinessChanged;
         services.Downloads.Progressed += OnDownloadProgressed;
+        services.Downloads.LowDiskChanged += OnLowDiskChanged;
         dispatcher = Task.Run(DispatchAsync);
     }
 
@@ -64,6 +65,10 @@ public sealed class SessionManager : IAsyncDisposable
     }
 
     public TranslationState Translation => new(translationEnabled, services.ReferenceData.Readiness.Missing);
+
+    public bool LowDisk => services.Downloads.LowDisk;
+
+    public void RetryDownloads() => services.Downloads.ClearLowDisk();
 
     public IReadOnlyList<LivePilot> ListLivePilots() => watcher.ListLivePilots();
 
@@ -125,6 +130,7 @@ public sealed class SessionManager : IAsyncDisposable
         await Task.WhenAll(unfinished).ConfigureAwait(false);
         services.ReferenceData.ReadinessChanged -= OnReadinessChanged;
         services.Downloads.Progressed -= OnDownloadProgressed;
+        services.Downloads.LowDiskChanged -= OnLowDiskChanged;
         watcher.Dispose();
         events.Writer.TryComplete();
         await dispatcher.ConfigureAwait(false);
@@ -168,7 +174,8 @@ public sealed class SessionManager : IAsyncDisposable
                 pending => translations.Submit(pending),
                 services.Clock,
                 settings.Thresholds,
-                services.Downloads.EstimateDuration);
+                services.Downloads.EstimateDuration,
+                general.ShipNameLanguage);
         }
         catch (Exception exception)
         {
@@ -346,6 +353,14 @@ public sealed class SessionManager : IAsyncDisposable
     }
 
     private void OnDownloadProgressed(DownloadProgress progress) => Publish(() => DownloadProgressed, progress);
+
+    private void OnLowDiskChanged(bool lowDisk)
+    {
+        if (lowDisk)
+        {
+            Publish(() => BannerRaised, new Banner(BannerKind.LowDisk, []));
+        }
+    }
 
     private void Record(SessionFault fault) => services.Diagnostics.RecordError(fault.Component, fault.ExceptionType);
 

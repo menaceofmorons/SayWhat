@@ -26,7 +26,8 @@ public sealed class StateDatabaseTests : IDisposable
         Assert.Equal(StateUpgrades.Steps.Count, Scalar(database, "PRAGMA user_version;"));
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'window_state';"));
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'no_model_pair';"));
-        Assert.Equal(4, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table';"));
+        Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'app_flag';"));
+        Assert.Equal(5, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table';"));
     }
 
     [Fact]
@@ -59,6 +60,22 @@ public sealed class StateDatabaseTests : IDisposable
         Assert.Equal(StateUpgrades.Steps.Count, Scalar(upgraded, "PRAGMA user_version;"));
         Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'no_model_pair';"));
         Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM window_state WHERE monitor = 'kept';"));
+    }
+
+    [Fact]
+    public void Open_AddsAppFlagsToADatabaseThatAlreadyHoldsNoModelPairs()
+    {
+        var older = StateDatabase.Open(DatabasePath, [.. StateUpgrades.Steps.Take(4)]);
+        using (var connection = older.Connect())
+        {
+            Execute(connection, null, "INSERT INTO no_model_pair VALUES ('ru', 'en', 'kept');");
+        }
+
+        var upgraded = StateDatabase.Open(DatabasePath);
+
+        Assert.Equal(StateUpgrades.Steps.Count, Scalar(upgraded, "PRAGMA user_version;"));
+        Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'app_flag';"));
+        Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM no_model_pair WHERE checked_at = 'kept';"));
     }
 
     [Fact]

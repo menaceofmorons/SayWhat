@@ -40,6 +40,7 @@ public sealed class SessionManagerTests : IAsyncLifetime
     private readonly DownloadManager downloads;
     private readonly ReferenceDataManager referenceData;
     private readonly SessionManager manager;
+    private AppSettings settings;
     private volatile bool detectorLoads = true;
 
     public SessionManagerTests()
@@ -53,7 +54,7 @@ public sealed class SessionManagerTests : IAsyncLifetime
         downloads = new DownloadManager(state, diagnostics, TimeProvider.System, server, _ => long.MaxValue);
         referenceData = new ReferenceDataManager(
             models, new ModelInventory(state, models, TimeProvider.System), downloads, diagnostics, _ => true);
-        var settings = SettingsDefaults.FirstRun("en", eveFolder, logFolder, models.Root);
+        settings = SettingsDefaults.FirstRun("en", eveFolder, logFolder, models.Root);
         manager = new SessionManager(new SessionServices(
             () => settings,
             probe,
@@ -379,6 +380,21 @@ public sealed class SessionManagerTests : IAsyncLifetime
     {
         diagnostics.Flush();
         Assert.Contains("SessionManager: NotReady: language detector", File.ReadAllText(diagnostics.FilePath));
+    }
+
+    [Fact]
+    public async Task SelectChannel_ATargetThatIsNotAClientLanguageUsesTheShipNameLanguageSetting()
+    {
+        settings = settings with { General = settings.General with { TargetLanguage = "nl", ShipNameLanguage = "ja" } };
+        MakeReady();
+        var local = Channel("Local");
+        Assert.True(manager.SetTranslation(true));
+        manager.SelectChannel(local);
+
+        Append(local, Chat("Other", "привет Ship0-ru"));
+        await WaitFor(() => changes.Any(change => change.Line.State == LineState.Translated));
+
+        Assert.Equal("EN:привет Ship0-ja", changes.Last().Line.TranslatedText);
     }
 
     private static string Chat(string speaker, string text) => $"[ 2026.11.24 10:00:00 ] {speaker} > {text}\r\n";

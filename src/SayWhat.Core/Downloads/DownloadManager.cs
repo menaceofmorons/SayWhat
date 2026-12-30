@@ -18,11 +18,15 @@ public sealed class DownloadManager : IAsyncDisposable
     private static readonly TimeSpan IdleReadTimeout = TimeSpan.FromSeconds(60);
 
     private const string Component = "Download Manager";
+    private const string LowDiskFlag = "low-disk";
     private const int LoadAttempts = 2;
     private const int MaximumRedirects = 10;
     private const int BufferSize = 81920;
 
     private readonly DownloadStateStore states;
+    private readonly AppFlagStore flags;
+    private readonly object flagging = new();
+    private volatile bool lowDisk;
     private readonly DiagnosticsLog diagnostics;
     private readonly TimeProvider clock;
     private readonly HttpClient client;
@@ -52,6 +56,8 @@ public sealed class DownloadManager : IAsyncDisposable
         TimeSpan? idleReadTimeout = null)
     {
         states = new DownloadStateStore(state);
+        flags = new AppFlagStore(state);
+        lowDisk = flags.IsSet(LowDiskFlag);
         this.diagnostics = diagnostics;
         this.clock = clock;
         client = new HttpClient(handler);
@@ -64,6 +70,10 @@ public sealed class DownloadManager : IAsyncDisposable
     public event Action<DownloadResult>? Completed;
 
     public event Action<DownloadResult>? Failed;
+
+    public event Action<bool>? LowDiskChanged;
+
+    public bool LowDisk => lowDisk;
 
     public double? BytesPerSecond
     {
@@ -79,10 +89,20 @@ public sealed class DownloadManager : IAsyncDisposable
     public TimeSpan? EstimateDuration(long sizeBytes) =>
         BytesPerSecond is { } speed ? TimeSpan.FromSeconds(sizeBytes / speed) : null;
 
-    public DateTimeOffset? RetryAt(string itemId) =>
-        states.LastFailure(itemId) is { } failed && failed + RetryInterval > clock.GetUtcNow()
+    public DateTimeOffset? RetryAt(string itemId)
+    {
+        var now = clock.GetUtcNow();
+        if (lowDisk)
+        {
+            return now + RetryInterval;
+        }
+
+        return states.LastFailure(itemId) is { } failed && failed + RetryInterval > now
             ? failed + RetryInterval
             : null;
+    }
+
+    public void ClearLowDisk() => SetLowDisk(false);
 
     public Task<DownloadResult> DownloadAsync(DownloadRequest request, CancellationToken cancellation = default)
     {
@@ -208,6 +228,11 @@ public sealed class DownloadManager : IAsyncDisposable
     {
         try
         {
+            if (lowDisk)
+            {
+                return new DownloadResult(request.ItemId, DownloadFailureCause.NoDiskSpace, "low-disk flag set");
+            }
+
             if (RetryAt(request.ItemId) is { } retryAt)
             {
                 return new DownloadResult(request.ItemId, DownloadFailureCause.RetryTooSoon, RetryAt: retryAt);
@@ -230,6 +255,12 @@ public sealed class DownloadManager : IAsyncDisposable
     {
         var now = clock.GetUtcNow();
         diagnostics.RecordError(Component, cause.ToString(), $"{request.ItemId}: {detail}");
+        if (cause == DownloadFailureCause.NoDiskSpace)
+        {
+            SetLowDisk(true);
+            return new DownloadResult(request.ItemId, cause, detail);
+        }
+
         try
         {
             states.RecordFailure(request.ItemId, request.Files.Select(file => file.Source), now);
@@ -240,6 +271,36 @@ public sealed class DownloadManager : IAsyncDisposable
         }
 
         return new DownloadResult(request.ItemId, cause, detail, now + RetryInterval);
+    }
+
+    private void SetLowDisk(bool value)
+    {
+        lock (flagging)
+        {
+            if (lowDisk == value)
+            {
+                return;
+            }
+
+            lowDisk = value;
+            try
+            {
+                if (value)
+                {
+                    flags.Set(LowDiskFlag, clock.GetUtcNow());
+                }
+                else
+                {
+                    flags.Clear(LowDiskFlag);
+                }
+            }
+            catch (SqliteException exception)
+            {
+                diagnostics.RecordError(Component, exception.GetType().Name, LowDiskFlag);
+            }
+        }
+
+        Raise(LowDiskChanged, value);
     }
 
     private async Task FetchUntilLoadedAsync(DownloadRequest request, CancellationToken cancellation)

@@ -29,6 +29,7 @@ public sealed class ReferenceDataManager : IAsyncDisposable
     private readonly object gate = new();
     private readonly object placing = new();
     private Task? fetching;
+    private TaskCompletionSource retried = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public ReferenceDataManager(
         ModelFolder folder,
@@ -46,6 +47,7 @@ public sealed class ReferenceDataManager : IAsyncDisposable
         this.detectorLoads = detectorLoads;
         this.clock = clock ?? TimeProvider.System;
         this.importOptions = importOptions ?? new SdeImportOptions { Clock = this.clock };
+        downloads.LowDiskChanged += OnLowDiskChanged;
     }
 
     public event Action<ReferenceReadiness>? ReadinessChanged;
@@ -88,6 +90,7 @@ public sealed class ReferenceDataManager : IAsyncDisposable
                 return;
             }
 
+            downloads.LowDiskChanged -= OnLowDiskChanged;
             stopping.Cancel();
             unfinished = fetching;
         }
@@ -111,6 +114,7 @@ public sealed class ReferenceDataManager : IAsyncDisposable
         while (!IsOnDisk(item))
         {
             cancellation.ThrowIfCancellationRequested();
+            var retry = Volatile.Read(ref retried).Task;
             DateTimeOffset? waitUntil;
             try
             {
@@ -124,8 +128,28 @@ public sealed class ReferenceDataManager : IAsyncDisposable
 
             if (waitUntil - clock.GetUtcNow() is { } wait && wait > TimeSpan.Zero)
             {
-                await Task.Delay(wait, clock, cancellation).ConfigureAwait(false);
+                await DelayOrRetryAsync(wait, retry, cancellation).ConfigureAwait(false);
             }
+        }
+    }
+
+    private async Task DelayOrRetryAsync(TimeSpan wait, Task retry, CancellationToken cancellation)
+    {
+        try
+        {
+            await retry.WaitAsync(wait, clock, cancellation).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return;
+        }
+    }
+
+    private void OnLowDiskChanged(bool lowDisk)
+    {
+        if (!lowDisk)
+        {
+            Interlocked.Exchange(ref retried, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         }
     }
 

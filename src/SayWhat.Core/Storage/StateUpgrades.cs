@@ -12,6 +12,7 @@ internal static class StateUpgrades
         AddModelTables,
         CreateWindowState,
         CreateNoModelPairs,
+        CreateAppFlags,
     ];
 
     private static void AddModelTables(SqliteConnection connection, SqliteTransaction transaction)
@@ -59,6 +60,14 @@ internal static class StateUpgrades
         command.CommandText =
             "CREATE TABLE no_model_pair (source_language TEXT NOT NULL, target_language TEXT NOT NULL, "
             + "checked_at TEXT NOT NULL, PRIMARY KEY (source_language, target_language));";
+        command.ExecuteNonQuery();
+    }
+
+    private static void CreateAppFlags(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "CREATE TABLE app_flag (name TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL, set_at TEXT NOT NULL);";
         command.ExecuteNonQuery();
     }
 }
