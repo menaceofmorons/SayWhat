@@ -46,6 +46,11 @@ public sealed class AppStartup(
         }
 
         var state = OpenState(diagnostics);
+        if (state is null)
+        {
+            return null;
+        }
+
         diagnostics.Flush();
         return new StartedServices(settings, settingsService, diagnostics, state);
     }
@@ -108,7 +113,8 @@ public sealed class AppStartup(
         }
         catch (Exception exception)
         {
-            diagnostics.RecordError(nameof(StateDatabase), exception.GetType().Name);
+            Record(diagnostics, nameof(StateDatabase), exception);
+            ShowError(Strings.StartupStateDatabaseNotOpened, locations.StateDatabase);
             return null;
         }
     }

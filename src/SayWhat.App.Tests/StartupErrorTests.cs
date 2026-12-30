@@ -62,6 +62,33 @@ public sealed class StartupErrorTests : StartupFixture
     }
 
     [Fact]
+    public void StateDatabaseHeldByAnotherProgram_IsReportedAndRecorded()
+    {
+        startup.Start();
+        Directory.Delete(locations.DefaultLogFolder, recursive: true);
+        using var held = new FileStream(locations.StateDatabase, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        Assert.Null(startup.Start());
+
+        AssertDialog(string.Format(Strings.StartupStateDatabaseNotOpened, locations.StateDatabase));
+        Assert.Contains("StateDatabase: SqliteException", DiagnosticsText());
+    }
+
+    [Fact]
+    public void DamagedStateDatabaseMovedAway_LetsSayWhatStartWithANewOne()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(locations.StateDatabase)!);
+        File.WriteAllText(locations.StateDatabase, new string('x', 4096));
+        startup.Start();
+        File.Move(locations.StateDatabase, Path.Combine(root, "moved.db"));
+
+        var started = startup.Start();
+
+        Assert.NotNull(started?.State);
+        Assert.Single(dialog.Errors);
+    }
+
+    [Fact]
     public void MainWindowThatFailsToOpen_IsReportedAndRecorded()
     {
         var diagnostics = startup.Start()!.Diagnostics;
