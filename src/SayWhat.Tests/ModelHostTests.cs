@@ -1,3 +1,4 @@
+using SayWhat.Core.Diagnostics;
 using SayWhat.Core.Models;
 
 namespace SayWhat.Tests;
@@ -15,11 +16,15 @@ public class ModelHostTests
         public void Advance(TimeSpan span) => now += span;
     }
 
-    private sealed class FakeSession : IDisposable
+    private sealed class FakeSession(Action? onDispose = null) : IDisposable
     {
         public bool Disposed { get; private set; }
 
-        public void Dispose() => Disposed = true;
+        public void Dispose()
+        {
+            Disposed = true;
+            onDispose?.Invoke();
+        }
     }
 
     private sealed class Fixture : IDisposable
@@ -32,13 +37,17 @@ public class ModelHostTests
 
         public Dictionary<string, FakeSession> Sessions { get; } = new();
 
-        public Fixture(long ceilingMb = 500)
+        private long memoryInUse;
+
+        public Fixture(long ceilingMb = 500, DiagnosticsLog? diagnostics = null)
         {
-            Host = new ModelHost(TimeSpan.FromMinutes(10), ceilingMb * Mb, Clock);
+            Host = new ModelHost(
+                TimeSpan.FromMinutes(10), ceilingMb * Mb, Clock, diagnostics, () => Interlocked.Read(ref memoryInUse));
         }
 
-        public void Register(string key, long sizeMb, TaskCompletionSource? gate = null)
+        public void Register(string key, long sizeMb, TaskCompletionSource? gate = null, long? realMb = null)
         {
+            var realBytes = (realMb ?? sizeMb) * Mb;
             Host.Register(key, sizeMb * Mb, async _ =>
             {
                 lock (LoadCounts)
@@ -51,7 +60,8 @@ public class ModelHostTests
                     await gate.Task;
                 }
 
-                var session = new FakeSession();
+                Interlocked.Add(ref memoryInUse, realBytes);
+                var session = new FakeSession(() => Interlocked.Add(ref memoryInUse, -realBytes));
                 lock (Sessions)
                 {
                     Sessions[key] = session;
@@ -334,6 +344,145 @@ public class ModelHostTests
         f.Dispose();
 
         await Assert.ThrowsAsync<ObjectDisposedException>(() => f.Host.AcquireAsync("a", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Models_are_counted_at_measured_memory_and_evicted_to_stay_under_the_ceiling()
+    {
+        using var f = new Fixture(500);
+        f.Register("a", 100, realMb: 300);
+        f.Register("b", 100, realMb: 300);
+        await f.UseAsync("a");
+        Assert.Equal(300 * Mb, f.Host.LoadedBytes);
+
+        await f.UseAsync("b");
+
+        Assert.Equal(["b"], f.Host.LoadedKeys);
+        Assert.Equal(300 * Mb, f.Host.LoadedBytes);
+        Assert.True(f.Sessions["a"].Disposed);
+    }
+
+    [Fact]
+    public async Task A_measured_size_is_used_to_make_room_before_the_model_loads_again()
+    {
+        using var f = new Fixture(500);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Register("big", 100, realMb: 400);
+        f.Register("small", 200);
+        await f.UseAsync("big");
+        await f.UseAsync("small");
+        Assert.Equal(["small"], f.Host.LoadedKeys);
+        f.Register("big", 100, gate, realMb: 400);
+
+        var pending = f.Host.AcquireAsync("big", CancellationToken.None);
+
+        Assert.True(f.Sessions["small"].Disposed);
+        Assert.Equal(400 * Mb, f.Host.LoadedBytes);
+        gate.SetResult();
+        (await pending).Dispose();
+    }
+
+    [Fact]
+    public async Task A_growth_smaller_than_the_registered_size_is_not_counted()
+    {
+        using var f = new Fixture();
+        f.Register("a", 100, realMb: 0);
+
+        await f.UseAsync("a");
+
+        Assert.Equal(100 * Mb, f.Host.LoadedBytes);
+    }
+
+    [Fact]
+    public async Task A_loaded_model_the_next_chain_needs_is_not_evicted_to_load_its_partner()
+    {
+        using var f = new Fixture(200);
+        f.Register("en-yy", 100);
+        f.Register("other", 100);
+        f.Register("xx-en", 100);
+        await f.UseAsync("en-yy");
+        await f.UseAsync("other");
+
+        using var chain = await f.Host.AcquireChainAsync(["xx-en", "en-yy"], CancellationToken.None);
+
+        Assert.Equal(1, f.LoadCounts["en-yy"]);
+        Assert.Equal(["en-yy", "xx-en"], f.Host.LoadedKeys.Order().ToArray());
+    }
+
+    [Fact]
+    public async Task A_pivot_larger_than_the_ceiling_loads_once_all_else_is_evicted()
+    {
+        using var f = new Fixture(300);
+        f.Register("other", 100);
+        f.Register("xx-en", 100, realMb: 250);
+        f.Register("en-yy", 100, realMb: 250);
+        await f.UseAsync("other");
+
+        using var chain = await f.Host.AcquireChainAsync(["xx-en", "en-yy"], CancellationToken.None);
+
+        Assert.Equal(["en-yy", "xx-en"], f.Host.LoadedKeys.Order().ToArray());
+        Assert.Equal(500 * Mb, f.Host.LoadedBytes);
+        Assert.True(f.Sessions["other"].Disposed);
+        Assert.False(f.Sessions["xx-en"].Disposed);
+        Assert.False(f.Sessions["en-yy"].Disposed);
+    }
+
+    [Fact]
+    public async Task Load_in_progress_is_reported()
+    {
+        using var f = new Fixture();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Register("a", 100, gate);
+        Assert.False(f.Host.IsLoading("a"));
+
+        var pending = f.Host.AcquireAsync("a", CancellationToken.None);
+        Assert.True(f.Host.IsLoading("a"));
+
+        gate.SetResult();
+        using var lease = await pending;
+        Assert.False(f.Host.IsLoading("a"));
+    }
+
+    [Fact]
+    public async Task Unload_all_frees_idle_models_and_skips_those_in_use()
+    {
+        using var f = new Fixture();
+        f.Register("idle", 100);
+        f.Register("used", 100);
+        await f.UseAsync("idle");
+        var lease = await f.Host.AcquireAsync("used", CancellationToken.None);
+
+        f.Host.UnloadAll();
+
+        Assert.Equal(["used"], f.Host.LoadedKeys);
+        Assert.True(f.Sessions["idle"].Disposed);
+        Assert.False(f.Sessions["used"].Disposed);
+        lease.Dispose();
+        f.Host.UnloadAll();
+        Assert.True(f.Sessions["used"].Disposed);
+    }
+
+    [Fact]
+    public async Task Dispose_and_load_errors_are_recorded_and_do_not_stop_other_unloads()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "saywhat-host-" + Guid.NewGuid().ToString("N"));
+        var diagnostics = new DiagnosticsLog(folder, TimeSpan.FromDays(1));
+        using var f = new Fixture(diagnostics: diagnostics);
+        f.Host.Register("bad", Mb, _ => Task.FromResult(new LoadedModel(new ThrowingSession())));
+        f.Host.Register("broken", Mb, _ => throw new IOException("cannot load"));
+        f.Register("good", 1);
+        await f.UseAsync("bad");
+        await f.UseAsync("good");
+        await Assert.ThrowsAsync<IOException>(() => f.Host.AcquireAsync("broken", CancellationToken.None));
+
+        f.Host.UnloadAll();
+        diagnostics.Flush();
+
+        var written = await File.ReadAllTextAsync(diagnostics.FilePath, TestContext.Current.CancellationToken);
+        Assert.Contains("Model Host: InvalidOperationException: bad: dispose", written);
+        Assert.Contains("Model Host: IOException: broken: load", written);
+        Assert.True(f.Sessions["good"].Disposed);
+        await TemporaryDirectory.DeleteAsync(folder);
     }
 
     private sealed class ThrowingSession : IDisposable
