@@ -1,11 +1,17 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
 using System.Text;
+using SayWhat.Core.Diagnostics;
+using SayWhat.Core.Downloads;
 using SayWhat.Core.Engines;
 using SayWhat.Core.LanguageDetection;
 using SayWhat.Core.LogIngest;
 using SayWhat.Core.Models;
 using SayWhat.Core.ReferenceData;
+using SayWhat.Core.Storage;
 
 namespace SayWhat.App.Tests;
 
@@ -78,5 +84,74 @@ internal sealed class TinySde : ISdeSource
             _ => throw new ArgumentOutOfRangeException(nameof(table)),
         };
         return new MemoryStream(Encoding.UTF8.GetBytes(lines + "\n"));
+    }
+}
+
+internal sealed class HeldDownload : HttpMessageHandler
+{
+    private const int Size = 2000;
+
+    private readonly TaskCompletionSource rest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public static DownloadManager ManagerFor(HttpMessageHandler handler, StateDatabase state, DiagnosticsLog diagnostics)
+    {
+        var constructor = typeof(DownloadManager)
+            .GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single();
+        Func<string, long?> freeSpace = _ => null;
+        return (DownloadManager)constructor.Invoke([state, diagnostics, TimeProvider.System, handler, freeSpace, null]);
+    }
+
+    public void Finish() => rest.TrySetResult();
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var content = new StreamContent(new HalfThenHeld(rest.Task));
+        content.Headers.ContentLength = Size;
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+    }
+
+    private sealed class HalfThenHeld(Task rest) : Stream
+    {
+        private int sent;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (sent == Size / 2)
+            {
+                await rest.WaitAsync(cancellationToken);
+            }
+
+            var count = Math.Min(buffer.Length, (sent < Size / 2 ? Size / 2 : Size) - sent);
+            sent += count;
+            return count;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

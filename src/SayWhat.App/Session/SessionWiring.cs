@@ -1,8 +1,11 @@
 using System.Reflection;
+using System.Windows.Threading;
 using SayWhat.App.PilotPicker;
 using SayWhat.App.Shell;
 using SayWhat.App.Startup;
 using SayWhat.Core.Diagnostics;
+using SayWhat.Core.Downloads;
+using SayWhat.Core.LogIngest;
 using SayWhat.Core.ReferenceData;
 using SayWhat.Core.Sessions;
 using SayWhat.Core.Settings;
@@ -27,6 +30,7 @@ public sealed class SessionWiring : IAsyncDisposable
         manager.LineChanged += window.Lines.Post;
         manager.SessionStarted += Show;
         manager.SessionEnded += Clear;
+        ConnectBanners();
         ConnectCommands();
     }
 
@@ -68,6 +72,31 @@ public sealed class SessionWiring : IAsyncDisposable
             .InformationalVersion
             .Split('+')[0];
 
+    private void ConnectBanners()
+    {
+        manager.TranslationStateChanged += state => OnInterface(() => window.Banners.ShowMissing(state.Missing));
+        manager.BannerRaised += banner =>
+        {
+            if (banner.Kind == BannerKind.UnreadableLines)
+            {
+                OnInterface(window.Banners.ShowUnreadableLines);
+            }
+        };
+
+        models.Downloads.Progressed += progress => OnInterface(() => window.Banners.ShowDownload(progress));
+        models.Downloads.Completed += EndDownload;
+        models.Downloads.Failed += EndDownload;
+        models.Downloads.LowDiskChanged += lowDisk => OnInterface(() => window.Banners.ShowLowDisk(lowDisk));
+
+        window.Banners.ShowMissing(manager.Translation.Missing);
+        window.Banners.ShowLowDisk(manager.LowDisk);
+    }
+
+    private void EndDownload(DownloadResult result) =>
+        OnInterface(() => window.Banners.EndDownload(result.ItemId));
+
+    private void OnInterface(Action update) => window.Dispatcher.BeginInvoke(DispatcherPriority.Background, update);
+
     private void ConnectCommands()
     {
         window.Commands.Connect(ShellCommand.SelectPilot, SelectPilot);
@@ -85,7 +114,16 @@ public sealed class SessionWiring : IAsyncDisposable
         picker.ShowDialog();
         if (picker.Selected is { } channel)
         {
-            InBackground(() => manager.SelectChannel(channel));
+            InBackground(() => Select(channel));
+        }
+    }
+
+    private void Select(LiveChannel channel)
+    {
+        OnInterface(window.Banners.ClearSessionNotStarted);
+        if (!manager.SelectChannel(channel))
+        {
+            OnInterface(() => window.Banners.ShowSessionNotStarted(channel.ChannelName));
         }
     }
 
@@ -94,6 +132,7 @@ public sealed class SessionWiring : IAsyncDisposable
     private void Clear(SessionInfo ended)
     {
         window.Lines.Clear();
+        OnInterface(window.Banners.ClearUnreadableLines);
         window.Dispatcher.BeginInvoke(() => window.Session.Show(null));
     }
 
