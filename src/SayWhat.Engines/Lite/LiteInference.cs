@@ -18,30 +18,38 @@ public sealed class LiteInference
         this.maxLength = maxLength;
     }
 
-    public string Translate(string text)
+    public string Translate(string text, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return tokeniser.Decode(GenerateIds(tokeniser.Encode(text)));
+        cancellation.ThrowIfCancellationRequested();
+        return tokeniser.Decode(GenerateIds(tokeniser.Encode(text), cancellation));
     }
 
-    public IReadOnlyList<int> GenerateIds(IReadOnlyList<int> inputIds)
+    public IReadOnlyList<int> GenerateIds(IReadOnlyList<int> inputIds, CancellationToken cancellation = default)
     {
+        ArgumentNullException.ThrowIfNull(inputIds);
+        if (inputIds.Count > maxLength)
+        {
+            throw new InvalidDataException("Line is longer than the model can take");
+        }
+
         var generated = new List<int>();
-        using var decoding = model.Encode(inputIds);
+        using var decoding = model.Encode(inputIds, cancellation);
         var current = tokeniser.PadId;
         while (generated.Count < maxLength)
         {
-            var next = ArgMaxExcludingPad(decoding.Step(current).Span);
+            cancellation.ThrowIfCancellationRequested();
+            var next = ArgMaxExcludingPad(decoding.Step(current, cancellation).Span);
             if (next == tokeniser.EndOfSentenceId)
             {
-                break;
+                return generated;
             }
 
             generated.Add(next);
             current = next;
         }
 
-        return generated;
+        throw new InvalidDataException("Translation reached the model's output limit");
     }
 
     private int ArgMaxExcludingPad(ReadOnlySpan<float> logits)
