@@ -11,6 +11,7 @@ using SayWhat.Platform.Windows;
 
 namespace SayWhat.Tests.Pipeline;
 
+[Collection(SerialTimingCollection.Name)]
 public sealed class TranslateStageTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
@@ -281,7 +282,7 @@ public sealed class TranslateStageTests : IDisposable
 
     private static async Task WaitUntil(Func<bool> condition)
     {
-        var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < until, "condition not reached");

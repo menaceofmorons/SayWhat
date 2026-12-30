@@ -11,6 +11,7 @@ using SayWhat.Tests.LogIngest;
 
 namespace SayWhat.Tests;
 
+[Collection(SerialTimingCollection.Name)]
 public sealed class PrototypePipelineIntegrationTests : IAsyncLifetime
 {
     private const string Rule = "---------------------------------------------------------------";

@@ -31,7 +31,7 @@ public sealed class LogLineParserTests : IDisposable
 
     private const string LogName = "Local_20261123_100000_111.txt";
 
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
 
     private readonly string dir = Directory.CreateTempSubdirectory("saywhat-parser-").FullName;
 

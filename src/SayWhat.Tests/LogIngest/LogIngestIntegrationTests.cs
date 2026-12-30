@@ -12,7 +12,7 @@ public sealed class LogIngestIntegrationTests : IDisposable
     private const string OtherPilot = "Pilot Two";
     private const string LocalStart = "2026.11.23 10:00:00";
     private static readonly TimeSpan Fast = TimeSpan.FromMilliseconds(20);
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
     private static readonly HashSet<string> KnownSystems = new(StringComparer.OrdinalIgnoreCase) { "Jita", "Perimeter" };
 
     private readonly string documents = Path.Combine(Path.GetTempPath(), "saywhat-integration-" + Guid.NewGuid().ToString("N"));

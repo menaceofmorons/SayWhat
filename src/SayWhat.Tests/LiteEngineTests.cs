@@ -263,6 +263,32 @@ public sealed class LiteEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Release_during_a_translation_frees_the_model_only_after_it_finishes()
+    {
+        Install(root, "de-en");
+        using var started = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        using var disposed = new ManualResetEventSlim();
+        var engine = Engine(
+            onTranslate: _ =>
+            {
+                started.Set();
+                gate.Wait(TimeSpan.FromSeconds(30));
+            },
+            onDispose: _ => disposed.Set());
+        var translation = engine.Translate("hi", "de", "en", TestContext.Current.CancellationToken);
+        Assert.True(started.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+
+        await engine.Release();
+        var disposedWhileInUse = disposed.IsSet;
+        gate.Set();
+
+        Assert.True((await translation).IsSuccess);
+        Assert.False(disposedWhileInUse);
+        Assert.True(disposed.IsSet);
+    }
+
+    [Fact]
     public async Task Catalogue_reads_the_total_size_of_the_required_files()
     {
         var files = string.Join(",", LiteEngine.RequiredFiles.Select(f => $"{{\"rfilename\":\"{f}\",\"size\":10}}"));

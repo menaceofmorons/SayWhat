@@ -19,13 +19,5 @@ public sealed class FastTextModelFixture : IAsyncLifetime
         await File.WriteAllBytesAsync(ModelPath, bytes);
     }
 
-    public ValueTask DisposeAsync()
-    {
-        if (Directory.Exists(directory))
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => new(TemporaryDirectory.DeleteAsync(directory));
 }

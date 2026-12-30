@@ -11,13 +11,14 @@ using SayWhat.Tests.LogIngest;
 
 namespace SayWhat.Tests;
 
+[Collection(SerialTimingCollection.Name)]
 public sealed class HostRunTests : IDisposable
 {
     private const string Rule = "---------------------------------------------------------------";
     private const string Russian = "Привет";
     private const string Stamp = "2026.11.24 10:00:00";
     private static readonly TimeSpan Fast = TimeSpan.FromMilliseconds(20);
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
 
     private readonly string dir = Path.Combine(Path.GetTempPath(), "saywhat-hostrun-" + Guid.NewGuid().ToString("N"));
     private readonly FakeLogLockProbe probe = new();

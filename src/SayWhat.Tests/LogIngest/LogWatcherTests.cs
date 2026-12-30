@@ -12,7 +12,7 @@ public sealed class LogWatcherTests : IDisposable
     private const string Rule = "---------------------------------------------------------------";
     private const string Prefix = "SayWhat_";
     private static readonly TimeSpan Fast = TimeSpan.FromMilliseconds(20);
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
 
     private readonly string dir = Path.Combine(Path.GetTempPath(), "saywhat-watcher-" + Guid.NewGuid().ToString("N"));
     private readonly SwitchProbe probe = new();

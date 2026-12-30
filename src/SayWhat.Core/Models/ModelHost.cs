@@ -90,6 +90,11 @@ public sealed class ModelHost : IDisposable
                 leases.Add(new ModelLease(this, entry, model.Session));
             }
 
+            lock (gate)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+            }
+
             return new ModelChain(leases);
         }
         catch
@@ -125,15 +130,15 @@ public sealed class ModelHost : IDisposable
     public void Dispose()
     {
         sweepTimer.Dispose();
-        List<Entry> all;
+        List<Entry> idle;
         lock (gate)
         {
             disposed = true;
-            all = entries.Values.ToList();
+            idle = entries.Values.Where(entry => entry.Pins == 0).ToList();
             entries.Clear();
         }
 
-        DisposeAll(all);
+        DisposeAll(idle);
     }
 
     internal void Release(Entry entry) => Unpin(entry);
@@ -201,10 +206,17 @@ public sealed class ModelHost : IDisposable
 
     private void Unpin(Entry entry)
     {
+        bool orphaned;
         lock (gate)
         {
             entry.Pins--;
             entry.LastUsed = clock.GetUtcNow();
+            orphaned = disposed && entry.Pins == 0;
+        }
+
+        if (orphaned)
+        {
+            DisposeAll([entry]);
         }
     }
 
