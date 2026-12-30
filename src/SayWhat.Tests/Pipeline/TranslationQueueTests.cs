@@ -297,10 +297,15 @@ public sealed class TranslationQueueTests : IDisposable
         var diagnostics = new DiagnosticsLog(directory, TimeSpan.FromDays(1));
         var first = Pending(1, "one");
         var second = Pending(2, "two");
-        var queue = Queue(SettingsDefaults.Thresholds with { MaximumWaitSeconds = 1 }, diagnostics);
+        var clock = new ManualClock();
+        var queue = Queue(SettingsDefaults.Thresholds with { MaximumWaitSeconds = 1 }, diagnostics, clock);
 
         queue.Submit(first);
         queue.Submit(second);
+        await WaitUntil(() => engine.Requests.Count == 1);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        clock.Fire(0);
+        clock.Fire(1);
         await Settled(2);
         engine.Finish("one");
         await queue.DisposeAsync();
@@ -311,6 +316,51 @@ public sealed class TranslationQueueTests : IDisposable
         Assert.Equal(["one"], engine.Requests.ToArray());
         Assert.All(outcomes, outcome => Assert.Equal(EngineErrorCategory.Timeout, outcome.Error));
         Assert.Contains("Engine Lite: Timeout: maximum wait passed", File.ReadAllText(diagnostics.FilePath));
+    }
+
+    [Fact]
+    public async Task ALinePastItsDeadlineIsNotDispatchedBeforeItsTimerRuns()
+    {
+        engine.Gated = true;
+        var clock = new ManualClock();
+        var first = Pending(1, "one");
+        var second = Pending(2, "two");
+        var third = Pending(3, "three");
+        var queue = Queue(SettingsDefaults.Thresholds with { MaximumWaitSeconds = 1 }, clock: clock);
+
+        queue.Submit(first);
+        queue.Submit(second);
+        await WaitUntil(() => engine.Requests.Count == 1);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        queue.Submit(third);
+        clock.Fire(0);
+        await WaitUntil(() => engine.Requests.Count == 2);
+
+        Assert.Equal(["one", "three"], engine.Requests.ToArray());
+        clock.Fire(1);
+        Assert.Equal(LineState.Failed, Stored(second).State);
+        await queue.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ALineWhoseDeadlinePassesWhilePreparingIsNotSentToTheEngine()
+    {
+        var clock = new ManualClock();
+        engine.PrepareFor = _ =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            return new PrepareResult.Ready();
+        };
+        var pending = Pending(1);
+        var queue = Queue(SettingsDefaults.Thresholds with { MaximumWaitSeconds = 1 }, clock: clock);
+
+        queue.Submit(pending);
+        await Settled(1);
+        await queue.DisposeAsync();
+
+        Assert.Empty(engine.Requests);
+        Assert.Equal(LineState.Failed, Stored(pending).State);
+        Assert.Equal(EngineErrorCategory.Timeout, Assert.Single(outcomes).Error);
     }
 
     [Fact]
@@ -583,6 +633,48 @@ public sealed class TranslationQueueTests : IDisposable
         {
             Assert.True(DateTime.UtcNow < until, "condition not reached");
             await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
+
+    private sealed class ManualClock : TimeProvider
+    {
+        private readonly List<ManualTimer> timers = [];
+        private DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new ManualTimer(callback, state);
+            timers.Add(timer);
+            return timer;
+        }
+
+        public void Advance(TimeSpan by) => now += by;
+
+        public void Fire(int created) => timers[created].Fire();
+
+        private sealed class ManualTimer(TimerCallback callback, object? state) : ITimer
+        {
+            private bool disposed;
+
+            public void Fire()
+            {
+                if (!disposed)
+                {
+                    callback(state);
+                }
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => !disposed;
+
+            public void Dispose() => disposed = true;
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
         }
     }
 

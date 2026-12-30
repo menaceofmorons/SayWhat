@@ -147,7 +147,7 @@ public sealed class TranslationQueue : IAsyncDisposable
             lanes.Add(name, lane);
         }
 
-        var item = new Item(++arrivals, pending, lane);
+        var item = new Item(++arrivals, pending, lane, deadline);
         item.Timer = clock.CreateTimer(_ => Expire(item), null, deadline - now, Timeout.InfiniteTimeSpan);
         lane.Waiting.Add(item.Order, item);
         Pump(lane);
@@ -157,7 +157,8 @@ public sealed class TranslationQueue : IAsyncDisposable
     private void Pump(Lane lane)
     {
         while (!disposed && lane.Running < lane.Limit
-            && lane.Waiting.Values.FirstOrDefault(item => item.Download is null or { IsCompleted: true }) is { } next)
+            && lane.Waiting.Values.FirstOrDefault(item => item.Download is null or { IsCompleted: true }
+                && item.Deadline > clock.GetUtcNow()) is { } next)
         {
             lane.Waiting.Remove(next.Order);
             lane.Running++;
@@ -274,6 +275,11 @@ public sealed class TranslationQueue : IAsyncDisposable
             {
                 return NotPrepared(item, downloaded);
             }
+        }
+
+        if (item.Deadline <= clock.GetUtcNow())
+        {
+            Expire(item);
         }
 
         token.ThrowIfCancellationRequested();
@@ -457,13 +463,15 @@ public sealed class TranslationQueue : IAsyncDisposable
         public SortedDictionary<long, Item> Waiting { get; } = [];
     }
 
-    private sealed class Item(long order, PendingTranslation pending, Lane lane)
+    private sealed class Item(long order, PendingTranslation pending, Lane lane, DateTimeOffset deadline)
     {
         public long Order { get; } = order;
 
         public PendingTranslation Pending { get; } = pending;
 
         public Lane Lane { get; } = lane;
+
+        public DateTimeOffset Deadline { get; } = deadline;
 
         public CancellationTokenSource Cancellation { get; } = new();
 
