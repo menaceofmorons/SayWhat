@@ -92,9 +92,7 @@ public sealed class SessionManager : IAsyncDisposable
             var readiness = services.ReferenceData.Readiness;
             if (enabled && !(readiness.IsReady && TryGiveDetector(current)))
             {
-                var missing = readiness.IsReady ? [ReferenceItem.Detector] : readiness.Missing;
-                Publish(() => TranslationStateChanged, new TranslationState(translationEnabled, missing));
-                Publish(() => BannerRaised, new Banner(BannerKind.MissingComponents, missing));
+                ReportMissing(readiness.IsReady ? [ReferenceItem.Detector] : readiness.Missing);
                 return false;
             }
 
@@ -137,34 +135,48 @@ public sealed class SessionManager : IAsyncDisposable
         var settings = services.Settings();
         var general = settings.General;
         var store = new SessionLineStore();
-        var logger = new SessionLogger(
-            store,
-            new SessionLogInfo(
-                general.SayWhatLogFolder,
-                channel.FilePath,
-                channel.ChannelName,
-                channel.Listener,
-                services.SayWhatVersion,
-                general.TargetLanguage),
-            services.Diagnostics,
-            services.Clock);
-        var queue = new TranslationQueue(
-            store,
-            new RulesEngine(settings.Engines),
-            services.Engines,
-            settings.Thresholds,
-            services.Diagnostics,
-            services.Clock);
-        var front = new PipelineFront(
-            store,
-            new NoDetector(),
-            services.Reference,
-            general.TargetLanguage,
-            translationEnabled,
-            pending => queue.Submit(pending),
-            services.Clock,
-            settings.Thresholds,
-            services.Downloads.EstimateDuration);
+        SessionLogger? logger = null;
+        TranslationQueue? queue = null;
+        PipelineFront front;
+        try
+        {
+            logger = new SessionLogger(
+                store,
+                new SessionLogInfo(
+                    general.SayWhatLogFolder,
+                    channel.FilePath,
+                    channel.ChannelName,
+                    channel.Listener,
+                    services.SayWhatVersion,
+                    general.TargetLanguage),
+                services.Diagnostics,
+                services.Clock);
+            var translations = new TranslationQueue(
+                store,
+                new RulesEngine(settings.Engines),
+                services.Engines,
+                settings.Thresholds,
+                services.Diagnostics,
+                services.Clock);
+            queue = translations;
+            front = new PipelineFront(
+                store,
+                new NoDetector(),
+                services.Reference,
+                general.TargetLanguage,
+                translationEnabled,
+                pending => translations.Submit(pending),
+                services.Clock,
+                settings.Thresholds,
+                services.Downloads.EstimateDuration);
+        }
+        catch (Exception exception)
+        {
+            services.Diagnostics.RecordError(Component, exception.GetType().Name, "session start");
+            closing.Add(Task.Run(() => AbandonAsync(logger, queue)));
+            return false;
+        }
+
         var session = new Session(
             new SessionInfo(channel.Listener, channel.ChannelName, channel.FilePath, logger.FilePath),
             store,
@@ -177,10 +189,9 @@ public sealed class SessionManager : IAsyncDisposable
         front.Faulted += Record;
         queue.Faulted += Record;
         queue.DownloadStarted += front.Hold;
-        if (translationEnabled && services.ReferenceData.Readiness.IsReady)
-        {
-            TryGiveDetector(session);
-        }
+        var detectorFailed = translationEnabled
+            && services.ReferenceData.Readiness.IsReady
+            && !TryGiveDetector(session);
 
         var ingest = new SessionIngest(
             watcher,
@@ -199,6 +210,11 @@ public sealed class SessionManager : IAsyncDisposable
 
         current = session;
         Publish(() => SessionStarted, session.Info);
+        if (detectorFailed)
+        {
+            ReportMissing([ReferenceItem.Detector]);
+        }
+
         ingest.Start();
         if (failed)
         {
@@ -247,6 +263,19 @@ public sealed class SessionManager : IAsyncDisposable
         await Attempt(() => session.Queue.DisposeAsync().AsTask()).ConfigureAwait(false);
     }
 
+    private async Task AbandonAsync(SessionLogger? logger, TranslationQueue? queue)
+    {
+        if (logger is not null)
+        {
+            await Attempt(() => logger.CloseAsync()).ConfigureAwait(false);
+        }
+
+        if (queue is not null)
+        {
+            await Attempt(() => queue.DisposeAsync().AsTask()).ConfigureAwait(false);
+        }
+    }
+
     private async Task Attempt(Func<Task> step)
     {
         try
@@ -268,7 +297,15 @@ public sealed class SessionManager : IAsyncDisposable
 
         try
         {
-            session.Front.UseDetector(services.CreateDetector());
+            var detector = services.CreateDetector();
+            if (!detector.IsReady)
+            {
+                (detector as IDisposable)?.Dispose();
+                services.Diagnostics.RecordError(Component, "NotReady", "language detector");
+                return false;
+            }
+
+            session.Front.UseDetector(detector);
             session.HasDetector = true;
             return true;
         }
@@ -290,8 +327,23 @@ public sealed class SessionManager : IAsyncDisposable
         }
     }
 
-    private void OnReadinessChanged(ReferenceReadiness readiness) =>
-        Publish(() => TranslationStateChanged, new TranslationState(translationEnabled, readiness.Missing));
+    private void OnReadinessChanged(ReferenceReadiness readiness)
+    {
+        lock (commands)
+        {
+            Publish(() => TranslationStateChanged, new TranslationState(translationEnabled, readiness.Missing));
+            if (!disposed && translationEnabled && readiness.IsReady && !TryGiveDetector(current))
+            {
+                ReportMissing([ReferenceItem.Detector]);
+            }
+        }
+    }
+
+    private void ReportMissing(IReadOnlyList<ReferenceItem> missing)
+    {
+        Publish(() => TranslationStateChanged, new TranslationState(translationEnabled, missing));
+        Publish(() => BannerRaised, new Banner(BannerKind.MissingComponents, missing));
+    }
 
     private void OnDownloadProgressed(DownloadProgress progress) => Publish(() => DownloadProgressed, progress);
 

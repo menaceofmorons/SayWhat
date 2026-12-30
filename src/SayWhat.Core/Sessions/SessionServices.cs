@@ -21,15 +21,3 @@ public sealed record SessionServices(
     string SayWhatVersion,
     TimeProvider? Clock = null,
     LogWatcherOptions? WatcherOptions = null);
-
-public sealed record SessionInfo(string Pilot, string ChannelName, string EveLogFilePath, string SessionLogPath);
-
-public sealed record TranslationState(bool Enabled, IReadOnlyList<ReferenceItem> Missing);
-
-public enum BannerKind
-{
-    MissingComponents,
-    UnreadableLines,
-}
-
-public sealed record Banner(BannerKind Kind, IReadOnlyList<ReferenceItem> Missing);

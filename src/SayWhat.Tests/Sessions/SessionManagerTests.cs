@@ -40,6 +40,7 @@ public sealed class SessionManagerTests : IAsyncLifetime
     private readonly DownloadManager downloads;
     private readonly ReferenceDataManager referenceData;
     private readonly SessionManager manager;
+    private volatile bool detectorLoads = true;
 
     public SessionManagerTests()
     {
@@ -62,7 +63,7 @@ public sealed class SessionManagerTests : IAsyncLifetime
             downloads,
             () =>
             {
-                var detector = new StubDetector();
+                var detector = new StubDetector(detectorLoads);
                 detectors.Enqueue(detector);
                 return detector;
             },
@@ -218,7 +219,7 @@ public sealed class SessionManagerTests : IAsyncLifetime
     {
         MakeReady();
         await MeasureDownloadSpeed();
-        engine.Download = new TaskCompletionSource<PrepareResult>().Task;
+        engine.Download = new TaskCompletionSource<PrepareResult>(TaskCreationOptions.RunContinuationsAsynchronously).Task;
         var local = Channel("Local");
         manager.SetTranslation(true);
         manager.SelectChannel(local);
@@ -289,6 +290,97 @@ public sealed class SessionManagerTests : IAsyncLifetime
         await WaitFor(() => progress.Any(entry => entry.ItemId == ModelItem.DetectorId));
     }
 
+    [Fact]
+    public async Task SelectChannel_AnUnreadableReferenceDatabaseStartsNoSession()
+    {
+        File.WriteAllText(models.ReferenceDatabasePath, "not a database, only text long enough to be read as a header");
+        var local = Channel("Local");
+
+        Assert.False(manager.SelectChannel(local));
+
+        Assert.Null(manager.ActiveSession);
+        File.Delete(models.ReferenceDatabasePath);
+        MakeReferenceData();
+        Assert.True(manager.SelectChannel(local));
+        await manager.DisposeAsync();
+        diagnostics.Flush();
+        Assert.Equal(["started Local", "ended Local"], events);
+        Assert.Contains("SessionManager: SqliteException: session start", File.ReadAllText(diagnostics.FilePath));
+        Assert.Equal(2, engine.Releases);
+        Assert.Equal(2, Directory.GetFiles(logFolder, "SayWhat_Local_*").Length);
+    }
+
+    [Fact]
+    public async Task SetTranslation_ADetectorThatDoesNotLoadLeavesTheSwitchOff()
+    {
+        MakeReady();
+        manager.SelectChannel(Channel("Local"));
+        detectorLoads = false;
+
+        Assert.False(manager.SetTranslation(true));
+
+        Assert.False(manager.Translation.Enabled);
+        Assert.True(detectors.Single().Disposed);
+        detectorLoads = true;
+        Assert.True(manager.SetTranslation(true));
+        Assert.Equal(2, detectors.Count);
+        await manager.DisposeAsync();
+        Assert.Equal([ReferenceItem.Detector], Assert.Single(banners).Missing);
+        AssertDetectorFailureRecorded();
+    }
+
+    [Fact]
+    public async Task SelectChannel_ADetectorThatDoesNotLoadIsReportedAndKeepsTheSwitch()
+    {
+        MakeReady();
+        Assert.True(manager.SetTranslation(true));
+        detectorLoads = false;
+
+        Assert.True(manager.SelectChannel(Channel("Local")));
+
+        Assert.True(manager.Translation.Enabled);
+        await manager.DisposeAsync();
+        Assert.True(detectors.Single().Disposed);
+        Assert.Equal(BannerKind.MissingComponents, Assert.Single(banners).Kind);
+        Assert.Equal([ReferenceItem.Detector], banners.Single().Missing);
+        Assert.True(states.Last().Enabled);
+        Assert.Equal([ReferenceItem.Detector], states.Last().Missing);
+        AssertDetectorFailureRecorded();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReadinessChangeTriesTheDetectorAgain(bool loads)
+    {
+        MakeReady();
+        Assert.True(manager.SetTranslation(true));
+        detectorLoads = false;
+        var local = Channel("Local");
+        manager.SelectChannel(local);
+        detectorLoads = loads;
+        File.Delete(models.DetectorPath);
+
+        referenceData.Start();
+        await WaitFor(() => detectors.Count == 2);
+        Assert.NotNull(manager.ActiveSession);
+
+        if (loads)
+        {
+            Append(local, Chat("Other", "privet"));
+            await WaitFor(() => changes.Any(change => change.Line.State == LineState.Translated));
+        }
+
+        await manager.DisposeAsync();
+        Assert.Equal(loads ? 1 : 2, banners.Count);
+    }
+
+    private void AssertDetectorFailureRecorded()
+    {
+        diagnostics.Flush();
+        Assert.Contains("SessionManager: NotReady: language detector", File.ReadAllText(diagnostics.FilePath));
+    }
+
     private static string Chat(string speaker, string text) => $"[ 2026.11.24 10:00:00 ] {speaker} > {text}\r\n";
 
     private static async Task WaitFor(Func<bool> condition)
@@ -355,9 +447,13 @@ public sealed class SessionManagerTests : IAsyncLifetime
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[1_000_000]) });
     }
 
-    private sealed class StubDetector : ILanguageDetector
+    private sealed class StubDetector(bool loads) : ILanguageDetector, IDisposable
     {
-        public bool IsReady => true;
+        public bool IsReady => loads;
+
+        public bool Disposed { get; private set; }
+
+        public void Dispose() => Disposed = true;
 
         public DetectionResult Detect(string text) => new("ru", 1, TextScript.Latin);
     }
@@ -365,10 +461,13 @@ public sealed class SessionManagerTests : IAsyncLifetime
     private sealed class StubEngine : IEngine
     {
         private int prepares;
+        private int releases;
 
         public Task<PrepareResult>? Download { get; set; }
 
         public int Prepares => Volatile.Read(ref prepares);
+
+        public int Releases => Volatile.Read(ref releases);
 
         public EngineDescription Describe() => new("Stub", EngineLocality.Local, "characters", false, 1);
 
@@ -383,6 +482,10 @@ public sealed class SessionManagerTests : IAsyncLifetime
             string protectedText, string sourceLanguage, string targetLanguage, CancellationToken cancellation) =>
             Task.FromResult(TranslationResult.Success("EN:" + protectedText));
 
-        public Task Release() => Task.CompletedTask;
+        public Task Release()
+        {
+            Interlocked.Increment(ref releases);
+            return Task.CompletedTask;
+        }
     }
 }
