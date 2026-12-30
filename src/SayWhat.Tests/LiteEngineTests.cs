@@ -8,7 +8,7 @@ using static SayWhat.Tests.LiteTestSupport;
 
 namespace SayWhat.Tests;
 
-public sealed partial class LiteEngineTests : IDisposable
+public sealed partial class LiteEngineTests : IAsyncDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "saywhat-lite-" + Guid.NewGuid().ToString("N"));
     private readonly FakeCatalogue catalogue = new();
@@ -20,17 +20,14 @@ public sealed partial class LiteEngineTests : IDisposable
         folder = new ModelFolder(root, LiteEngine.RequiredFiles);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         foreach (var host in hosts)
         {
             host.Dispose();
         }
 
-        if (Directory.Exists(root))
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        await TemporaryDirectory.DeleteAsync(root);
     }
 
     [Fact]
@@ -135,6 +132,11 @@ public sealed partial class LiteEngineTests : IDisposable
     {
         Install(root, "de-en");
         Install(root, "en-ru");
+        foreach (var pair in new[] { "de-en", "en-ru" })
+        {
+            File.WriteAllBytes(Path.Combine(root, "lite", pair, LiteEngine.EncoderFile), new byte[100]);
+        }
+
         var memory = 1000L;
         var allocated = new HashSet<string>();
         void Infer(string pair)
@@ -354,6 +356,48 @@ public sealed partial class LiteEngineTests : IDisposable
         Assert.True((await translation).IsSuccess);
         Assert.False(disposedWhileInUse);
         Assert.True(disposed.IsSet);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Release_during_a_model_load_frees_the_model_when_the_request_gives_up(bool timesOut)
+    {
+        Install(root, "de-en");
+        using var loading = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        using var disposed = new ManualResetEventSlim();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var host = new ModelHost(TimeSpan.FromMinutes(10), 500L * 1024 * 1024, TimeProvider.System);
+        var engine = new LiteEngine(
+            folder,
+            catalogue,
+            () => host,
+            path =>
+            {
+                loading.Set();
+                gate.Wait(TimeSpan.FromSeconds(60));
+                return new FakeTranslator(Path.GetFileName(path), null, null, _ => disposed.Set());
+            },
+            TimeSpan.FromSeconds(timesOut ? 5 : 60));
+        var translation = engine.Translate("hi", "de", "en", cancel.Token);
+        Assert.True(loading.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+
+        await engine.Release();
+        if (timesOut)
+        {
+            Assert.Equal(EngineErrorCategory.Timeout, (await translation).Error!.Category);
+        }
+        else
+        {
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => translation);
+        }
+
+        gate.Set();
+
+        Assert.True(disposed.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.Empty(host.LoadedKeys);
     }
 
     [Fact]

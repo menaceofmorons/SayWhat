@@ -46,7 +46,8 @@ public sealed class ModelCompositionIntegrationTests : IAsyncDisposable
             await services.DisposeAsync();
         }
 
-        Directory.Delete(root, recursive: true);
+        diagnostics.Flush();
+        await TemporaryDirectory.DeleteAsync(root);
     }
 
     [Fact]

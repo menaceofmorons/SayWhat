@@ -146,6 +146,57 @@ public sealed partial class LiteEngineTests
     }
 
     [Fact]
+    public async Task A_failed_direct_check_uses_an_installed_pivot_and_records_nothing()
+    {
+        await using var fixture = new DownloadFixture(root);
+        fixture.Publisher.FailListing = true;
+        Install(root, "de-en");
+        Install(root, "en-ru");
+        var engine = fixture.Launch();
+
+        Assert.IsType<PrepareResult.Ready>(await engine.Prepare("de", "ru", Token));
+        Assert.Equal("hallo|de-en|en-ru", (await engine.Translate("hallo", "de", "ru", Token)).Text);
+        Assert.False(fixture.Services.NoModelPairs.IsSkipped(new LanguagePair("de", "ru")));
+    }
+
+    [Fact]
+    public async Task A_downloaded_pair_is_load_checked_only_when_no_model_is_loading()
+    {
+        using var loading = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var checkedPair = new ManualResetEventSlim();
+        await using var fixture = new DownloadFixture(root)
+        {
+            OnLoad = pair =>
+            {
+                if (pair == "fr-en")
+                {
+                    loading.Set();
+                    release.Wait(TimeSpan.FromSeconds(60));
+                }
+                else
+                {
+                    checkedPair.Set();
+                }
+            },
+        };
+        fixture.Publisher.Publish("de-en");
+        Install(root, "fr-en");
+        var engine = fixture.Launch();
+        var translation = engine.Translate("salut", "fr", "en", Token);
+        Assert.True(loading.Wait(TimeSpan.FromSeconds(30), Token));
+
+        var pending = Assert.IsType<PrepareResult.NeedsDownload>(await engine.Prepare("de", "en", Token));
+        var checkedDuringLoad = checkedPair.Wait(TimeSpan.FromSeconds(3), Token);
+        release.Set();
+
+        Assert.IsType<PrepareResult.Ready>(await pending.Completion!);
+        Assert.True((await translation).IsSuccess);
+        Assert.False(checkedDuringLoad);
+        Assert.True(checkedPair.IsSet);
+    }
+
+    [Fact]
     public async Task Files_that_do_not_load_are_released_and_deleted_and_reported_unavailable()
     {
         await using var fixture = new DownloadFixture(root) { LoadFails = true };
@@ -294,6 +345,7 @@ public sealed partial class LiteEngineTests
     {
         private readonly List<ModelServices> launches = [];
         private readonly List<ModelHost> hosts = [];
+        private readonly List<DiagnosticsLog> logs = [];
         private int loaded;
         private int disposed;
 
@@ -305,6 +357,8 @@ public sealed partial class LiteEngineTests
 
         public bool LoadFails { get; init; }
 
+        public Action<string>? OnLoad { get; init; }
+
         public int Loaded => loaded;
 
         public int Disposed => disposed;
@@ -315,6 +369,7 @@ public sealed partial class LiteEngineTests
         {
             Directory.CreateDirectory(root);
             var diagnostics = new DiagnosticsLog(Path.Combine(root, "logs"), TimeSpan.FromDays(30));
+            logs.Add(diagnostics);
             var state = StateDatabase.Open(Path.Combine(root, "state.db"));
             var services = new ModelServices(
                 new ModelFolder(root, LiteEngine.RequiredFiles),
@@ -338,6 +393,7 @@ public sealed partial class LiteEngineTests
                         throw new IOException("cannot load");
                     }
 
+                    OnLoad?.Invoke(Path.GetFileName(path));
                     Interlocked.Increment(ref loaded);
                     return new CountedTranslator(Path.GetFileName(path), () => Interlocked.Increment(ref disposed));
                 },
@@ -355,6 +411,11 @@ public sealed partial class LiteEngineTests
             foreach (var services in launches)
             {
                 await services.DisposeAsync();
+            }
+
+            foreach (var log in logs)
+            {
+                log.Flush();
             }
         }
     }
