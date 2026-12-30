@@ -9,6 +9,11 @@ namespace SayWhat.Engines;
 
 public sealed class ModelServices : IAsyncDisposable
 {
+    private const long BytesPerMegabyte = 1024 * 1024;
+
+    private readonly DiagnosticsLog diagnostics;
+    private readonly TimeProvider time;
+
     public ModelServices(
         ModelFolder folder,
         StateDatabase state,
@@ -24,7 +29,8 @@ public sealed class ModelServices : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(downloads);
         ArgumentNullException.ThrowIfNull(publisher);
         ArgumentNullException.ThrowIfNull(detectorLoads);
-        var time = clock ?? TimeProvider.System;
+        this.diagnostics = diagnostics;
+        time = clock ?? TimeProvider.System;
         Folder = folder;
         Downloads = downloads;
         Inventory = new ModelInventory(state, folder, time);
@@ -50,6 +56,8 @@ public sealed class ModelServices : IAsyncDisposable
     public NoModelPairs NoModelPairs { get; }
 
     public LiteModelSupport LiteSupport { get; }
+
+    public ModelHost? Host { get; private set; }
 
     private HttpClient? CatalogueClient { get; init; }
 
@@ -81,8 +89,30 @@ public sealed class ModelServices : IAsyncDisposable
         ReferenceData.Start();
     }
 
+    public LiteEngine CreateLiteEngine(
+        ThresholdSettings thresholds,
+        EngineSettings settings,
+        Func<string, ILitePairTranslator>? loader = null)
+    {
+        ArgumentNullException.ThrowIfNull(thresholds);
+        ArgumentNullException.ThrowIfNull(settings);
+        var host = Host ??= new ModelHost(
+            TimeSpan.FromMinutes(thresholds.ModelIdleTimeoutMinutes),
+            thresholds.MemoryCeilingMegabytes * BytesPerMegabyte,
+            time,
+            diagnostics);
+        return new LiteEngine(
+            Folder,
+            Catalogue,
+            () => host,
+            loader ?? LitePairTranslator.Load,
+            TimeSpan.FromSeconds(settings.RequestTimeoutSeconds),
+            LiteSupport);
+    }
+
     public async ValueTask DisposeAsync()
     {
+        Host?.Dispose();
         await ReferenceData.DisposeAsync().ConfigureAwait(false);
         await Downloads.DisposeAsync().ConfigureAwait(false);
         CatalogueClient?.Dispose();
