@@ -394,6 +394,20 @@ public class ModelHostTests
     }
 
     [Fact]
+    public async Task Growth_far_beyond_the_registered_size_is_counted_only_up_to_the_bound()
+    {
+        using var f = new Fixture(800);
+        f.Register("a", 100, realMb: 2000);
+        f.Register("b", 100);
+        await f.UseAsync("b");
+
+        await f.UseAsync("a");
+
+        Assert.Equal((600 + 100) * Mb, f.Host.LoadedBytes);
+        Assert.Contains("b", f.Host.LoadedKeys);
+    }
+
+    [Fact]
     public async Task A_loaded_model_the_next_chain_needs_is_not_evicted_to_load_its_partner()
     {
         using var f = new Fixture(200);

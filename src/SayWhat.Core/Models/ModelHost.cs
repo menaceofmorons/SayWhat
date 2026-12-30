@@ -7,6 +7,9 @@ public sealed class ModelHost : IDisposable
 {
     private const string Component = "Model Host";
 
+    // TUNE: above the largest loaded-to-file ratio of Lite pairs (250-490 MB from 100-127 MB of files), so only other allocations are cut.
+    private const int MostGrowthPerEstimatedByte = 6;
+
     private static readonly TimeSpan SweepPeriod = TimeSpan.FromMinutes(1);
 
     private readonly Dictionary<string, Registration> registrations = new();
@@ -139,6 +142,20 @@ public sealed class ModelHost : IDisposable
         }
     }
 
+    public async Task RunBetweenLoadsAsync(Action work, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        await loadGate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            work();
+        }
+        finally
+        {
+            loadGate.Release();
+        }
+    }
+
     public void UnloadIdle()
     {
         var toUnload = new List<Entry>();
@@ -246,7 +263,7 @@ public sealed class ModelHost : IDisposable
         {
             var before = memoryInUse();
             var model = await registration.Loader(CancellationToken.None).ConfigureAwait(false);
-            CountLoaded(entry, memoryInUse() - before);
+            CountLoaded(entry, memoryInUse() - before, registration.EstimatedBytes);
             return model;
         }
         catch (Exception exception)
@@ -271,13 +288,13 @@ public sealed class ModelHost : IDisposable
     private bool IsCurrent(Entry entry) =>
         entries.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry);
 
-    private void CountLoaded(Entry entry, long growthBytes)
+    private void CountLoaded(Entry entry, long growthBytes, long estimatedBytes)
     {
+        var mostBytes = estimatedBytes > 0 ? estimatedBytes * MostGrowthPerEstimatedByte : long.MaxValue;
         var toUnload = new List<Entry>();
         lock (gate)
         {
-            // WORKAROUND: the allocator reuses freed memory, so private bytes can grow by less than the model takes; never count below an earlier figure.
-            entry.Bytes = Math.Max(entry.Bytes, growthBytes);
+            entry.Bytes = Math.Max(entry.Bytes, Math.Min(growthBytes, mostBytes));
             measuredBytes[entry.Key] = entry.Bytes;
             if (IsCurrent(entry))
             {

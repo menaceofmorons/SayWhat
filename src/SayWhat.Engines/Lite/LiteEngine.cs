@@ -134,7 +134,6 @@ public sealed partial class LiteEngine : IEngine
         }
     }
 
-    // WORKAROUND: ONNX Runtime allocates much of a model's memory on its first inference; one line run inside the load gets it counted.
     private ILitePairTranslator LoadAndWarmUp(LanguagePair pair)
     {
         var translator = loader(folder.PathFor(pair));
@@ -170,19 +169,19 @@ public sealed partial class LiteEngine : IEngine
         int releasesAtStart,
         CancellationToken cancellation)
     {
-        ModelChain chain;
+        ModelChain? chain = null;
         try
         {
-            chain = await modelHost.AcquireChainAsync(route.Select(leg => KeyFor(leg.Pair)).ToArray(), cancellation)
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
-        }
+            try
+            {
+                chain = await modelHost.AcquireChainAsync(route.Select(leg => KeyFor(leg.Pair)).ToArray(), cancellation)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
+            }
 
-        try
-        {
             MarkUsed(route);
             var current = text;
             foreach (var lease in chain.Leases)
@@ -200,7 +199,7 @@ public sealed partial class LiteEngine : IEngine
         }
         finally
         {
-            chain.Dispose();
+            chain?.Dispose();
             if (releasesAtStart != Volatile.Read(ref releases))
             {
                 modelHost.UnloadAll();
@@ -220,7 +219,7 @@ public sealed partial class LiteEngine : IEngine
     {
         try
         {
-            var result = await models.Downloader.DownloadAsync(pair, _ => CheckLoads(pair)).ConfigureAwait(false);
+            var result = await models.Downloader.DownloadAsync(pair, stop => CheckLoads(pair, stop)).ConfigureAwait(false);
             if (result is null)
             {
                 WriteState(pair, () => models.NoModelPairs.Record(pair));
@@ -237,10 +236,12 @@ public sealed partial class LiteEngine : IEngine
         }
     }
 
-    private Task<bool> CheckLoads(LanguagePair pair)
+    private async Task<bool> CheckLoads(LanguagePair pair, CancellationToken cancellation)
     {
-        using var translator = loader(folder.PathFor(pair));
-        return Task.FromResult(true);
+        await CurrentHost()
+            .RunBetweenLoadsAsync(() => loader(folder.PathFor(pair)).Dispose(), cancellation)
+            .ConfigureAwait(false);
+        return true;
     }
 
     private void MarkUsed(IReadOnlyList<Leg> route)
@@ -284,15 +285,26 @@ public sealed partial class LiteEngine : IEngine
             return null;
         }
 
-        var direct = await ResolveLeg(new LanguagePair(source, target), cancellation).ConfigureAwait(false);
+        var toPivot = new LanguagePair(source, Pivot);
+        var fromPivot = new LanguagePair(Pivot, target);
+        var canPivot = source != Pivot && target != Pivot && source != target;
+        Leg? direct;
+        try
+        {
+            direct = await ResolveLeg(new LanguagePair(source, target), cancellation).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellation.IsCancellationRequested
+            && canPivot && folder.IsComplete(toPivot) && folder.IsComplete(fromPivot))
+        {
+            direct = null;
+        }
+
         if (direct is not null)
         {
             return [direct];
         }
 
-        var toPivot = new LanguagePair(source, Pivot);
-        var fromPivot = new LanguagePair(Pivot, target);
-        if (source == Pivot || target == Pivot || source == target || IsKnownMissing(toPivot) || IsKnownMissing(fromPivot))
+        if (!canPivot || IsKnownMissing(toPivot) || IsKnownMissing(fromPivot))
         {
             return null;
         }
