@@ -31,6 +31,8 @@ public sealed class ModelServices : IAsyncDisposable
         Catalogue = new LiteCatalogue(publisher, diagnostics, time);
         Pairs = new LitePairDownloader(downloads, Catalogue, folder, Inventory);
         ReferenceData = new ReferenceDataManager(folder, Inventory, downloads, diagnostics, detectorLoads, time);
+        NoModelPairs = new NoModelPairs(state, time);
+        LiteSupport = new LiteModelSupport(Pairs, NoModelPairs, Inventory, diagnostics);
     }
 
     public ModelFolder Folder { get; }
@@ -44,6 +46,10 @@ public sealed class ModelServices : IAsyncDisposable
     public LitePairDownloader Pairs { get; }
 
     public ReferenceDataManager ReferenceData { get; }
+
+    public NoModelPairs NoModelPairs { get; }
+
+    public LiteModelSupport LiteSupport { get; }
 
     private HttpClient? CatalogueClient { get; init; }
 

@@ -8,7 +8,10 @@ public abstract record PrepareResult
 
     public sealed record Ready : PrepareResult;
 
-    public sealed record NeedsDownload(long SizeBytes) : PrepareResult;
+    /// <summary>A pending download; <see cref="Completion"/> ends as Ready, NoModel or Unavailable and never faults.</summary>
+    public sealed record NeedsDownload(long SizeBytes, Task<PrepareResult>? Completion = null) : PrepareResult;
 
     public sealed record NoModel : PrepareResult;
+
+    public sealed record Unavailable(string? Detail = null) : PrepareResult;
 }

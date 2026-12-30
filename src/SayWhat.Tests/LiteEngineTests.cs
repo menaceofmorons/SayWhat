@@ -8,7 +8,7 @@ using static SayWhat.Tests.LiteTestSupport;
 
 namespace SayWhat.Tests;
 
-public sealed class LiteEngineTests : IDisposable
+public sealed partial class LiteEngineTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "saywhat-lite-" + Guid.NewGuid().ToString("N"));
     private readonly FakeCatalogue catalogue = new();

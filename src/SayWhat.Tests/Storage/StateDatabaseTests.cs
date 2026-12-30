@@ -25,7 +25,8 @@ public sealed class StateDatabaseTests : IDisposable
         Assert.True(File.Exists(DatabasePath));
         Assert.Equal(StateUpgrades.Steps.Count, Scalar(database, "PRAGMA user_version;"));
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'window_state';"));
-        Assert.Equal(3, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table';"));
+        Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'no_model_pair';"));
+        Assert.Equal(4, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table';"));
     }
 
     [Fact]
@@ -39,9 +40,25 @@ public sealed class StateDatabaseTests : IDisposable
 
         var upgraded = StateDatabase.Open(DatabasePath);
 
-        Assert.Equal(3, Scalar(upgraded, "PRAGMA user_version;"));
+        Assert.Equal(StateUpgrades.Steps.Count, Scalar(upgraded, "PRAGMA user_version;"));
         Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'window_state';"));
         Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM download_state WHERE item_id = 'kept';"));
+    }
+
+    [Fact]
+    public void Open_AddsNoModelPairsToADatabaseThatAlreadyHoldsWindowPlacement()
+    {
+        var older = StateDatabase.Open(DatabasePath, [.. StateUpgrades.Steps.Take(3)]);
+        using (var connection = older.Connect())
+        {
+            Execute(connection, null, "INSERT INTO window_state VALUES (1, 2, 3, 4, 5, 'kept');");
+        }
+
+        var upgraded = StateDatabase.Open(DatabasePath);
+
+        Assert.Equal(StateUpgrades.Steps.Count, Scalar(upgraded, "PRAGMA user_version;"));
+        Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'no_model_pair';"));
+        Assert.Equal(1, Scalar(upgraded, "SELECT COUNT(*) FROM window_state WHERE monitor = 'kept';"));
     }
 
     [Fact]

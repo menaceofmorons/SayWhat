@@ -15,6 +15,8 @@ public sealed class LitePairDownloader(
     private readonly Dictionary<LanguagePair, Task<DownloadResult?>> running = new();
     private readonly object gate = new();
 
+    public DateTimeOffset? RetryAt(LanguagePair pair) => downloads.RetryAt(ModelItem.LitePairId(pair));
+
     public Task<DownloadResult?> DownloadAsync(
         LanguagePair pair,
         Func<CancellationToken, Task<bool>> loadCheck,

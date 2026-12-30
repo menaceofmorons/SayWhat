@@ -62,7 +62,7 @@ public sealed class LiteIntegrationTests : IDisposable
         Assert.Empty(host.LoadedKeys);
         var again = await engine.Translate("hallo", "de", "en", TestContext.Current.CancellationToken);
         Assert.Equal("hallo|de-en", again.Text);
-        Assert.Equal(2, hosts.Count);
+        Assert.Single(hosts);
     }
 
     [Fact]
