@@ -53,6 +53,7 @@ metadata:
 - xUnit v3 reuses pool threads: assert "runs off the calling thread" with a blocking fake and an incomplete task, not thread ids. (WS-1.4)
 - Disposing an ONNX `InferenceSession` while `Run` is in flight kills the test process (`0xC0000005` or an abort); free models only through `ModelHost` leases. (WS-2.5)
 - Tests that use real models or depend on timing go in `SerialTimingCollection`; positive waits for background work use 60 s, because CPU-heavy live tests starve the thread pool. (WS-2.5)
+- Process private-bytes measurements are disturbed by parallel tests: put real-allocation checks in `SerialMemoryCollection` and inject `ModelHost`'s `memoryInUse` elsewhere. (WS-2.5)
 - A crashed test process leaves a dump in `%LOCALAPPDATA%/CrashDumps` and a .NET fatal stack in the `dotnet test` output. (WS-2.5)
 - Opus-MT timings vary 5-20x on a busy or OneDrive-synced disk; measure on a quiet machine. (WS-1.4)
 - The Lite engine uses a published direct pair before pivoting; to exercise a pivot pick a pair with no published model (e.g. `ko` to `de`). (WS-1.Integration)
