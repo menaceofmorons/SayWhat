@@ -32,7 +32,7 @@ public sealed class HostRun(
 
         var writer = TextWriter.Synchronized(output);
         var store = new SessionLineStore();
-        using var printer = new OrderedPrinter(store, writer, printWaitMax ?? PipelineFront.QueueWaitMax);
+        using var printer = new OrderedPrinter(store, writer, printWaitMax ?? TimeSpan.FromSeconds(SettingsDefaults.Thresholds.MaximumWaitSeconds));
         var lite = new EngineSettings(SettingsDefaults.LiteEngineName, EngineType.Lite, SettingsDefaults.LocalRequestTimeoutSeconds);
         var queue = new TranslationQueue(
             store,

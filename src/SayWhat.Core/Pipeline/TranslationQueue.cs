@@ -14,7 +14,7 @@ public sealed class TranslationQueue : IAsyncDisposable
 
     private const string MaximumWaitCause = "maximum wait passed";
 
-    private readonly SessionLineStore store;
+    private readonly LineHold lines;
     private readonly RulesEngine rules;
     private readonly IReadOnlyDictionary<string, IEngine> engines;
     private readonly TimeSpan maximumWait;
@@ -35,7 +35,7 @@ public sealed class TranslationQueue : IAsyncDisposable
         DiagnosticsLog? diagnostics = null,
         TimeProvider? clock = null)
     {
-        this.store = store ?? throw new ArgumentNullException(nameof(store));
+        lines = LineHold.For(store ?? throw new ArgumentNullException(nameof(store)));
         this.rules = rules ?? throw new ArgumentNullException(nameof(rules));
         this.engines = engines ?? throw new ArgumentNullException(nameof(engines));
         ArgumentNullException.ThrowIfNull(thresholds);
@@ -50,6 +50,8 @@ public sealed class TranslationQueue : IAsyncDisposable
     public event Action<SessionFault>? Faulted;
 
     public event Action<TranslateOutcome>? Completed;
+
+    public event Action<ModelDownload>? DownloadStarted;
 
     public bool Submit(PendingTranslation pending)
     {
@@ -181,7 +183,7 @@ public sealed class TranslationQueue : IAsyncDisposable
         Task<PrepareResult>? parkedOn = null;
         try
         {
-            if (!store.TryGet(item.Pending.Line.LineId, out var line) || line.State != LineState.Pending)
+            if (!lines.TryGet(item.Pending.Line.LineId, out var line) || line.State != LineState.Pending)
             {
                 RetireLocked(item);
                 return;
@@ -248,11 +250,12 @@ public sealed class TranslationQueue : IAsyncDisposable
         if (item.Download is null)
         {
             var prepared = await engine.Prepare(pending.SourceLanguage, pending.TargetLanguage, token).ConfigureAwait(false);
-            if (prepared is PrepareResult.NeedsDownload { Completion: { } completion })
+            if (prepared is PrepareResult.NeedsDownload { Completion: { } completion } needed)
             {
                 item.Download = completion;
                 if (!completion.IsCompleted)
                 {
+                    RaiseDownloadStarted(new ModelDownload(pending.SourceLanguage, pending.TargetLanguage, needed.SizeBytes, completion));
                     return null;
                 }
             }
@@ -397,7 +400,7 @@ public sealed class TranslationQueue : IAsyncDisposable
 
         var lineId = settlement.Pending.Line.LineId;
         var state = settlement.Text is null ? LineState.Failed : LineState.Translated;
-        var applied = store.Update(lineId, line => line with { State = state, TranslatedText = settlement.Text });
+        var applied = lines.Update(lineId, line => line with { State = state, TranslatedText = settlement.Text });
         if (applied != LineUpdateResult.Applied)
         {
             return;
@@ -406,6 +409,18 @@ public sealed class TranslationQueue : IAsyncDisposable
         try
         {
             Completed?.Invoke(new TranslateOutcome(lineId, state, settlement.Error));
+        }
+        catch (Exception exception)
+        {
+            RaiseFault(exception);
+        }
+    }
+
+    private void RaiseDownloadStarted(ModelDownload download)
+    {
+        try
+        {
+            DownloadStarted?.Invoke(download);
         }
         catch (Exception exception)
         {
