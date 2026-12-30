@@ -20,11 +20,12 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        var started = new AppStartup(
+        var startup = new AppStartup(
             new WindowsDataLocations(),
             new WindowsEveLogFolder(),
             new WindowsDisplayLanguage(),
-            new MessageBoxStartupDialog()).Start();
+            new MessageBoxStartupDialog());
+        var started = startup.Start();
         if (started is null)
         {
             Shutdown(1);
@@ -33,7 +34,7 @@ public partial class App : System.Windows.Application
 
         diagnostics = started.Diagnostics;
         unhandledExceptions = new UnhandledExceptions(Dispatcher, started.Diagnostics);
-        if (!unhandledExceptions.TryOpenWindow(() => OpenMainWindow(started)))
+        if (!startup.TryOpenWindow(unhandledExceptions, () => OpenMainWindow(started)))
         {
             Shutdown(1);
         }
