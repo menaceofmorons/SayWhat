@@ -20,16 +20,15 @@ metadata:
 ### Build & Tooling
 - `dotnet test` with xunit.v3 on the .NET 10 SDK needs root `global.json` `{"test":{"runner":"Microsoft.Testing.Platform"}}`; VSTest mode fails. (WS-1.1)
 - A fresh worktree needs `dotnet restore src/SayWhat.sln` before `dotnet test`; without it the test run fails with "using VSTest test runner" despite `global.json`. (WS-1.2)
-- `dotnet format whitespace --verify-no-changes` on the solution can exceed 2 minutes in a OneDrive worktree; run it in the background. (WS-1.4)
 - After writing files by hand, run `dotnet format whitespace` (not `--verify-no-changes`) to apply the repo line-ending style. (WS-1.4)
 - Opt-in live tests use xunit.v3 `Assert.SkipUnless(condition, reason)` with the git-ignored `src/SayWhat.Tests/.model-cache/` via `ModelTestCache.cs`. (WS-1.4)
-- WPF XAML `{x:Static}` on an MSBuild-generated resx class (`StronglyTypedLanguage`) fails the build (CS0234 in the `_wpftmp` project), and so does `{x:Static}` on any type of the app's own assembly; set such values in code-behind. (WS-2.1, WS-2.2)
+- App XAML that uses any type of the app's own assembly (`{x:Static}`, `xmlns` local, `DataType`, a custom element) or the MSBuild-generated `Strings` class fails the build (CS0234 in the `_wpftmp` project); set such values and build such templates in code-behind. (WS-2.1, WS-2.2, WS-2.7)
 - `UseWPF` projects get no implicit `System.IO` using; add `using System.IO;`. (WS-2.1)
 - A `Dispatcher.UnhandledException` handler that sets `Handled` can swallow a failure inside `Window.Show()`; do not mark exceptions handled while a window is opening. (WS-2.1)
 - WPF `ResourceDictionary` files load in tests with no `Application` through `Application.LoadComponent(new Uri("/SayWhat;component/...", UriKind.Relative))`. (WS-2.2)
-- WPF dialogs can be tested without showing them: construct on an STA thread, read controls with `FindName`, click with `RaiseEvent`; `Close()` still raises `Closed`. (WS-2.2)
-- `Application.LoadComponent` (run by every `InitializeComponent`) is not thread-safe: a concurrent first load breaks that XAML for the rest of the process. `SayWhat.App.Tests` runs one test at a time (`TestAssembly.cs`); keep it, and window tests need no collection of their own. (WS-2.7)
-- xunit.v3 4.0.3 rejects `CollectionBehavior(DisableTestParallelization)`: use `[assembly: Parallelization(Mode = ParallelMode.None)]`. (WS-2.7)
+- WPF windows and views can be tested without showing them, on an STA thread: read controls with `FindName`, click with `RaiseEvent`, raise `LoadedEvent` for work started on `Loaded`, use `Measure`/`Arrange`/`UpdateLayout` for virtualisation and scrolling, and pump the dispatcher; `Close()` still raises `Closed`. (WS-2.2, WS-2.7)
+- `Application.LoadComponent` (run by every `InitializeComponent`) is not thread-safe: a concurrent first load breaks that XAML for the rest of the process. `SayWhat.App.Tests` therefore runs one test at a time through `[assembly: Parallelization(Mode = ParallelMode.None)]` (xunit.v3 4.0.3 rejects `CollectionBehavior(DisableTestParallelization)`); keep it. (WS-2.7)
+- A WPF `ListBox` bound to a `ListCollectionView` selects its first item unless `IsSynchronizedWithCurrentItem="False"`; a grouped one needs `ScrollViewer.CanContentScroll="False"` or it scrolls a whole group at a time. (WS-2.7)
 - A test STA thread that creates WPF windows must shut down its dispatcher (use `StaThread.cs`), or the run exits 1 with "Foreground threads were left running" while every test passes. (WS-2.2)
 
 ### Conventions
