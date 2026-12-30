@@ -83,7 +83,7 @@ public sealed class SessionWiring : IAsyncDisposable
             }
         };
 
-        models.Downloads.Progressed += progress => OnInterface(() => window.Banners.ShowDownload(progress));
+        models.Downloads.Progressed += window.Banners.PostDownload;
         models.Downloads.Completed += EndDownload;
         models.Downloads.Failed += EndDownload;
         models.Downloads.LowDiskChanged += lowDisk => OnInterface(() => window.Banners.ShowLowDisk(lowDisk));

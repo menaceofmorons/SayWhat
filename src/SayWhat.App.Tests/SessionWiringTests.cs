@@ -244,7 +244,7 @@ public sealed partial class SessionWiringTests : StartupFixture
         using var rig = new Rig(this, lowDisk: true);
         Assert.Equal([Strings.BannerLowDisk], BannerStripTests.Texts(rig.Window.Banners));
 
-        rig.Window.Commands.Invoke(ShellCommand.RetryDownloads);
+        BannerStripTests.Click(rig.Window.Banners, 0, Strings.BannerRetry);
         Pump(() => BannerStripTests.Texts(rig.Window.Banners).Length == 0);
         return true;
     });
