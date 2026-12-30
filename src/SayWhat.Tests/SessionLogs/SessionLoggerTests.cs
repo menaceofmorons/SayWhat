@@ -229,6 +229,49 @@ public sealed class SessionLoggerTests : IAsyncLifetime
         Assert.Equal([logger.FilePath], Directory.GetFiles(LogFolder));
     }
 
+    [Fact]
+    public async Task TheClosingWriteIsRetriedUntilABriefLockIsReleased()
+    {
+        await using var logger = Create(Never);
+        _store.Add(LineTestData.Make(1));
+        await Until(() => Body(logger).Length == 1);
+
+        using var reader = new FileStream(logger.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        _clock.TimerCreated = due =>
+        {
+            if (due == SessionLogger.CloseRetryDelay)
+            {
+                reader.Dispose();
+            }
+        };
+        await logger.CloseAsync().WaitAsync(Wait, TestContext.Current.CancellationToken);
+
+        Assert.Equal([$"{Time} Pilot > RU ✕ original"], Body(logger));
+        Assert.Equal([logger.FilePath], Directory.GetFiles(LogFolder));
+    }
+
+    [Fact]
+    public async Task ClosingGivesUpAfterTheRetriesWhenTheLockIsNeverReleased()
+    {
+        var diagnostics = Diagnostics();
+        await using var logger = Create(Never, diagnostics);
+        _store.Add(LineTestData.Make(1));
+        await Until(() => Body(logger).Length == 1);
+        var previous = File.ReadAllText(logger.FilePath);
+        var retries = 0;
+        _clock.TimerCreated = due => retries += due == SessionLogger.CloseRetryDelay ? 1 : 0;
+
+        using (new FileStream(logger.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            await logger.CloseAsync().WaitAsync(Wait, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(SessionLogger.CloseRetries, retries);
+        Assert.True(Recorded(diagnostics));
+        Assert.Equal(previous, File.ReadAllText(logger.FilePath));
+        Assert.Equal([logger.FilePath], Directory.GetFiles(LogFolder));
+    }
+
     private static Line Timed(int sequence, string time, string text) =>
         LineTestData.Make(sequence, LineState.PassThrough) with
         {
@@ -298,6 +341,14 @@ public sealed class SessionLoggerTests : IAsyncLifetime
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
+        public Action<TimeSpan>? TimerCreated { get; set; }
+
         public override DateTimeOffset GetUtcNow() => now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            TimerCreated?.Invoke(dueTime);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
     }
 }

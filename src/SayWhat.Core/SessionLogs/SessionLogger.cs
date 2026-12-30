@@ -6,20 +6,17 @@ using SayWhat.Core.LogIngest;
 
 namespace SayWhat.Core.SessionLogs;
 
-public sealed record SessionLogInfo(
-    string Folder,
-    string EveLogFilePath,
-    string ChannelName,
-    string Pilot,
-    string SayWhatVersion,
-    string TargetLanguage);
-
 public sealed class SessionLogger : IAsyncDisposable
 {
     public const string Component = "SessionLogger";
 
     // TUNE: `session-log.rewrite.interval`, groups a burst of back-fills into one rewrite.
     public static readonly TimeSpan RewriteInterval = TimeSpan.FromSeconds(1);
+
+    // TUNE: closing-write retries, together outlast a brief lock by antivirus, a sync client or a reader.
+    internal const int CloseRetries = 5;
+
+    internal static readonly TimeSpan CloseRetryDelay = TimeSpan.FromMilliseconds(200);
 
     private const string TemporaryExtension = ".tmp";
 
@@ -130,7 +127,15 @@ public sealed class SessionLogger : IAsyncDisposable
             Apply();
         }
 
-        TryWriteWhole(closing: true);
+        await WriteClosingAsync().ConfigureAwait(false);
+    }
+
+    private async Task WriteClosingAsync()
+    {
+        for (var retry = 0; !TryWriteWhole(closing: true) && retry < CloseRetries; retry++)
+        {
+            await Task.Delay(CloseRetryDelay, _clock).ConfigureAwait(false);
+        }
     }
 
     private void Apply()
@@ -243,14 +248,15 @@ public sealed class SessionLogger : IAsyncDisposable
         _diagnostics?.RecordError(Component, exception.GetType().Name, fileName: Path.GetFileName(FilePath));
     }
 
-    private static void TryDelete(string path)
+    private void TryDelete(string path)
     {
         try
         {
             File.Delete(path);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            _diagnostics?.RecordError(Component, exception.GetType().Name, fileName: Path.GetFileName(path));
         }
     }
 }
