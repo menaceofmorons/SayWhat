@@ -4,4 +4,5 @@ public enum BannerKind
 {
     MissingComponents,
     UnreadableLines,
+    LowDisk,
 }
