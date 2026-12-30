@@ -22,6 +22,9 @@ public sealed class DownloadManager : IAsyncDisposable
     private const int LoadAttempts = 2;
     private const int MaximumRedirects = 10;
     private const int BufferSize = 81920;
+    private const int DiskFullResult = unchecked((int)0x80070070);
+    private const int HandleDiskFullResult = unchecked((int)0x80070027);
+    private const int SqliteFullCode = 13;
 
     private readonly DownloadStateStore states;
     private readonly AppFlagStore flags;
@@ -64,6 +67,9 @@ public sealed class DownloadManager : IAsyncDisposable
         this.freeSpace = freeSpace;
         this.idleReadTimeout = idleReadTimeout ?? IdleReadTimeout;
     }
+
+    internal Func<string, FileMode, FileStream> OpenPartial { get; init; } =
+        (path, mode) => new FileStream(path, mode);
 
     public event Action<DownloadProgress>? Progressed;
 
@@ -245,11 +251,20 @@ public sealed class DownloadManager : IAsyncDisposable
         {
             return Fail(request, exception.Cause, exception.Message);
         }
+        catch (Exception exception) when (IsDiskFull(exception))
+        {
+            var free = freeSpace(request.Files[0].Destination)?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+            return Fail(request, DownloadFailureCause.NoDiskSpace, $"disk full, free {free}");
+        }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
         {
             return Fail(request, DownloadFailureCause.Storage, exception.GetType().Name);
         }
     }
+
+    private static bool IsDiskFull(Exception exception) =>
+        exception is IOException { HResult: DiskFullResult or HandleDiskFullResult }
+            or SqliteException { SqliteErrorCode: SqliteFullCode };
 
     private DownloadResult Fail(DownloadRequest request, DownloadFailureCause cause, string detail)
     {
@@ -506,7 +521,7 @@ public sealed class DownloadManager : IAsyncDisposable
         var started = clock.GetTimestamp();
         try
         {
-            await using var target = new FileStream(partial, offset == 0 ? FileMode.Create : FileMode.Append);
+            await using var target = OpenPartial(partial, offset == 0 ? FileMode.Create : FileMode.Append);
             await using var body = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
             var buffer = new byte[BufferSize];
             Report(transfer, received, total);

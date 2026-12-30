@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using Microsoft.Data.Sqlite;
 using SayWhat.Core.Diagnostics;
 using SayWhat.Core.Downloads;
 using SayWhat.Core.Engines;
@@ -55,6 +56,41 @@ public sealed class LowDiskTests : IDisposable
         Assert.NotNull(downloads.RetryAt("second"));
         Assert.Equal([true], changes);
         Assert.Contains("first: needs 100 bytes, free 10", File.ReadAllText(diagnostics.FilePath), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(nameof(DiskFull.DiskFull))]
+    [InlineData(nameof(DiskFull.HandleDiskFull))]
+    [InlineData(nameof(DiskFull.StateDatabaseFull))]
+    public async Task ADiskThatFillsDuringATransferSetsTheFlagAndRetryDownloadsAtOnce(string fault)
+    {
+        var full = true;
+        await using var downloads = Downloads((path, mode) =>
+            full ? new FailingStream(path, mode, Fault(Enum.Parse<DiskFull>(fault))) : new FileStream(path, mode));
+
+        var failed = await downloads.DownloadAsync(Request("first", FirstUrl), Token);
+        diagnostics.Flush();
+
+        Assert.Equal(DownloadFailureCause.NoDiskSpace, failed.Failure);
+        Assert.True(downloads.LowDisk);
+        Assert.Contains("first: disk full, free ", File.ReadAllText(diagnostics.FilePath), StringComparison.Ordinal);
+        full = false;
+        downloads.ClearLowDisk();
+        var retried = await downloads.DownloadAsync(Request("first", FirstUrl), Token);
+        Assert.True(retried.Succeeded, $"{retried.Failure}: {retried.Detail}");
+    }
+
+    [Fact]
+    public async Task AnotherWriteFailureDoesNotSetTheFlag()
+    {
+        await using var downloads = Downloads((path, mode) =>
+            new FailingStream(path, mode, new IOException("sharing violation", unchecked((int)0x80070020))));
+
+        var failed = await downloads.DownloadAsync(Request("first", FirstUrl), Token);
+
+        Assert.Equal(DownloadFailureCause.Storage, failed.Failure);
+        Assert.False(downloads.LowDisk);
+        Assert.NotNull(downloads.RetryAt("first"));
     }
 
     [Fact]
@@ -161,11 +197,34 @@ public sealed class LowDiskTests : IDisposable
 
     private StateDatabase State() => StateDatabase.Open(Path.Combine(root, "state.db"));
 
+    private static Exception Fault(DiskFull fault) => fault switch
+    {
+        DiskFull.DiskFull => new IOException("disk full", unchecked((int)0x80070070)),
+        DiskFull.HandleDiskFull => new IOException("disk full", unchecked((int)0x80070027)),
+        _ => new SqliteException("database or disk is full", 13),
+    };
+
     private DownloadManager Downloads() =>
         new(State(), diagnostics, TimeProvider.System, server, _ => freeSpace);
 
+    private DownloadManager Downloads(Func<string, FileMode, FileStream> openPartial) =>
+        new(State(), diagnostics, TimeProvider.System, server, _ => freeSpace) { OpenPartial = openPartial };
+
     private DownloadRequest Request(string item, string url) =>
         new(item, [new(new Uri(url), Path.Combine(root, item))], _ => Task.FromResult(true), 100);
+
+    private enum DiskFull
+    {
+        DiskFull,
+        HandleDiskFull,
+        StateDatabaseFull,
+    }
+
+    private sealed class FailingStream(string path, FileMode mode, Exception fault) : FileStream(path, mode)
+    {
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException(fault);
+    }
 
     private sealed class FakeServer : HttpMessageHandler
     {
