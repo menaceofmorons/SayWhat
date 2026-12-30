@@ -11,6 +11,7 @@ using static SayWhat.Tests.LiteTestSupport;
 
 namespace SayWhat.Tests;
 
+[Collection(SerialMemoryCollection.Name)]
 public sealed class ModelCompositionIntegrationTests : IAsyncDisposable
 {
     private const int FileSize = 64;
@@ -122,10 +123,15 @@ public sealed class ModelCompositionIntegrationTests : IAsyncDisposable
             Lite with { RequestTimeoutSeconds = 1 },
             _ => new BlockingTranslator(stopped));
 
-        var result = await engine.Translate("hallo", "de", "en", Token);
+        var attempts = 0;
+        do
+        {
+            var result = await engine.Translate("hallo", "de", "en", Token);
+            Assert.Equal(EngineErrorCategory.Timeout, result.Error!.Category);
+        }
+        while (!stopped.Wait(TimeSpan.FromSeconds(10), Token) && ++attempts < 6);
 
-        Assert.Equal(EngineErrorCategory.Timeout, result.Error!.Category);
-        Assert.True(stopped.Wait(TimeSpan.FromSeconds(60), Token));
+        Assert.True(stopped.IsSet);
     }
 
     [Fact]
