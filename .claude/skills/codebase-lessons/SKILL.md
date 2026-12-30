@@ -69,10 +69,10 @@ metadata:
 - Model downloads are composed once in `SayWhat.Engines.ModelServices`; check them against the real publishers with `SAYWHAT_LIVE_DOWNLOADS=1` and `SAYWHAT_LIVE_REPORT={file}` on `ModelServicesLiveTests`. (WS-2.3)
 - State database steps are numbered by list position: when parallel work streams each add one, a development `state.db` written before the merge by the later-numbered branch stops opening; delete it. (WS-2.2)
 - `SessionLineStore.Changed` is asynchronous: await `FlushAsync` before asserting on events or finishing a consumer, never inside a `Changed` handler. (WS-2.6)
-- To test a failed write on Windows hold the file open: `FileShare.None` fails an append; `FileShare.ReadWrite` lets appends through but fails `File.Move(overwrite)`. (WS-2.6)
+- To test a failed write on Windows hold the file open: `FileShare.None` fails an append; `FileShare.ReadWrite` lets appends through but fails `File.Move(overwrite)`. For the same reason, never poll a SayWhat log in a tight loop while its session runs. (WS-2.6)
 - `TranslationQueue.DisposeAsync` fails unfinished lines instead of draining; in a test, wait for final line states or `Completed` before disposing. (WS-2.6)
 - Lines in a short-download hold are not in `SessionLineStore`: dispose `PipelineFront` (or call `ReleaseHeld`) before `store.FailPending`. (WS-2.6)
-- `DownloadManager` accepts only the publisher hosts; a stubbed download in a test must use one of their URLs. (WS-2.6)
+- `DownloadManager` accepts only the publisher hosts; a stubbed download in a test must use one of their URLs; `SessionIntegrationTests` shows the real `ModelServices` composed offline. (WS-2.6)
 
 ### Dependencies
 - Inspect a NuGet package without a build: download `https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg` and open it as a zip. (WS-1.3)
