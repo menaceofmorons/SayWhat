@@ -1,8 +1,8 @@
 using System.Windows.Input;
 using System.Windows.Interop;
+using SayWhat.App.Channel;
 using SayWhat.App.Interop;
 using SayWhat.App.Menu;
-using SayWhat.App.Resources;
 using SayWhat.App.Shell;
 using SayWhat.Core.Settings;
 
@@ -12,11 +12,14 @@ public partial class MainWindow : System.Windows.Window
 {
     private readonly ShellAppearance appearance;
 
-    public MainWindow(ShellAppearance appearance)
+    public MainWindow(ShellAppearance appearance, Action<string>? writeClipboard = null)
     {
         this.appearance = appearance;
         InitializeComponent();
-        Title = Strings.MainWindowTitle;
+        Lines = writeClipboard is null ? new ChannelView() : new ChannelView(writeClipboard);
+        Content = Lines;
+        Title = Session.WindowTitle;
+        Session.Changed += () => Title = Session.WindowTitle;
         ApplyView(appearance.Shown);
         appearance.Changed += ApplyView;
         ConnectCommands();
@@ -24,8 +27,21 @@ public partial class MainWindow : System.Windows.Window
 
     public ShellCommands Commands { get; } = new();
 
-    public bool HandleShortcut(Key key, ModifierKeys modifiers) =>
-        KeyboardShortcuts.Find(key, modifiers) is { } command && Commands.Invoke(command);
+    public ChannelView Lines { get; }
+
+    public ShownSession Session { get; } = new();
+
+    public bool HandleShortcut(Key key, ModifierKeys modifiers, bool repeated = false)
+    {
+        if (KeyboardShortcuts.Find(key, modifiers) is not { } command)
+        {
+            return false;
+        }
+
+        return repeated && command == ShellCommand.SwitchTranslation
+            ? Commands.IsConnected(command)
+            : Commands.Invoke(command);
+    }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -46,7 +62,7 @@ public partial class MainWindow : System.Windows.Window
 
     private void OpenMenu()
     {
-        var menu = new MenuWindow(appearance, Commands) { Owner = this };
+        var menu = new MenuWindow(appearance, Commands, Session) { Owner = this };
         menu.ShowDialog();
         if (menu.Requested is { } command)
         {
@@ -56,7 +72,7 @@ public partial class MainWindow : System.Windows.Window
 
     private void ShowShortcuts()
     {
-        var shortcuts = new ShortcutsWindow(Commands) { Owner = this };
+        var shortcuts = new ShortcutsWindow(Commands, Session) { Owner = this };
         shortcuts.ShowDialog();
         if (shortcuts.QuitRequested)
         {
@@ -81,7 +97,7 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
-        e.Handled = HandleShortcut(e.Key, Keyboard.Modifiers);
+        e.Handled = HandleShortcut(e.Key, Keyboard.Modifiers, e.IsRepeat);
     }
 
     private void Window_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

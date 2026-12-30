@@ -21,6 +21,7 @@
             <TabItem x:Name="GeneralTab">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="12">
+                        <TextBlock x:Name="PilotAndChannelText" Margin="0,0,0,12" TextTrimming="CharacterEllipsis" />
                         <CheckBox x:Name="AlwaysOnTopCheckBox" />
                         <TextBlock x:Name="ThemeLabel" Margin="0,12,0,0" />
                         <ComboBox x:Name="ThemeComboBox" Width="150" HorizontalAlignment="Left" Margin="0,4,0,0" />

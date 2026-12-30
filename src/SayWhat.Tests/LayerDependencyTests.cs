@@ -25,9 +25,9 @@ public class LayerDependencyTests
     }
 
     [Fact]
-    public void App_ReferencesCoreAndPlatform()
+    public void App_ReferencesCoreEnginesAndPlatform()
     {
-        Assert.Equal(["SayWhat.Core", "SayWhat.Platform.Windows"], ProjectReferences("SayWhat.App"));
+        Assert.Equal(["SayWhat.Core", "SayWhat.Engines", "SayWhat.Platform.Windows"], ProjectReferences("SayWhat.App"));
     }
 
     [Theory]
