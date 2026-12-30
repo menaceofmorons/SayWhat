@@ -50,7 +50,9 @@
     </UserControl.Resources>
 
     <Grid>
+        <!-- TUNE: narrow, square-shouldered sans that ships with Windows, chosen as close to EVE chat. -->
         <ListBox x:Name="Lines"
+                 FontFamily="Bahnschrift, Segoe UI"
                  Background="Transparent"
                  BorderThickness="0"
                  SelectionMode="Extended"
