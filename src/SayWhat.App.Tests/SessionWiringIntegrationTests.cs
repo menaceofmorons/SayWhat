@@ -46,6 +46,42 @@ public sealed partial class SessionWiringTests
     });
 
     [Fact]
+    public void PilotPicker_SelectsAChannelWithTheKeyboardAlone() => StaThread.Run(() =>
+    {
+        using var rig = new Rig(this);
+        var focused = false;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
+        timer.Tick += (_, _) =>
+        {
+            if (rig.Window.OwnedWindows.OfType<PilotPickerWindow>().SingleOrDefault() is not { } picker
+                || (ListBox)picker.FindName("Channels") is not { Items.Count: > 0 } channels)
+            {
+                return;
+            }
+
+            timer.Stop();
+            Assert.Same(channels, FocusManager.GetFocusedElement(picker));
+            focused = channels.IsKeyboardFocusWithin;
+            if (focused)
+            {
+                Press(Key.Down);
+                Press(Key.Enter);
+            }
+            else
+            {
+                picker.Close();
+            }
+        };
+        timer.Start();
+
+        rig.Window.HandleShortcut(Key.P, ModifierKeys.Control);
+
+        Assert.SkipUnless(focused, "the test window did not get keyboard focus");
+        Pump(() => rig.Window.Title == Title);
+        return true;
+    });
+
+    [Fact]
     public void EveryLineState_ReachesTheViewAndTheSessionLogAlike() => StaThread.Run(() =>
     {
         var engine = new StandInEngine { HeldText = "waiting", FailedText = "broken" };
@@ -197,6 +233,22 @@ public sealed partial class SessionWiringTests
 
         return true;
     });
+
+    private static void Press(Key key)
+    {
+        var target = (UIElement)Keyboard.FocusedElement;
+        var press = new System.Windows.Input.KeyEventArgs(
+            Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        };
+        target.RaiseEvent(press);
+        if (!press.Handled)
+        {
+            press.RoutedEvent = Keyboard.KeyDownEvent;
+            target.RaiseEvent(press);
+        }
+    }
 
     private static FileStream OpenEveLog(string path)
     {
