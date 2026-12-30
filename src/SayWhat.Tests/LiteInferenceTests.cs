@@ -180,24 +180,6 @@ public class LiteInferenceTests
     }
 
     [Fact]
-    public async Task Live_cancelling_a_long_decode_stops_it_early()
-    {
-        using var translator = await LiveTranslator("de-en");
-        var line = string.Join(' ', Enumerable.Repeat("Das Wetter ist heute sehr schön, wir gehen morgen ins Kino.", 20));
-        var full = Stopwatch.StartNew();
-        translator.Translate(line, TestContext.Current.CancellationToken);
-        full.Stop();
-
-        using var cancellation = new CancellationTokenSource(full.Elapsed / 10);
-        var cancelled = Stopwatch.StartNew();
-        Assert.ThrowsAny<OperationCanceledException>(() => translator.Translate(line, cancellation.Token));
-        cancelled.Stop();
-
-        Assert.True(cancelled.Elapsed < full.Elapsed / 2, $"cancelled {cancelled.Elapsed}, full {full.Elapsed}");
-        Assert.False(string.IsNullOrWhiteSpace(translator.Translate("Guten Morgen", TestContext.Current.CancellationToken)));
-    }
-
-    [Fact]
     public async Task Live_line_longer_than_the_model_takes_is_rejected_and_the_model_stays_usable()
     {
         using var translator = await LiveTranslator("de-en");
@@ -208,20 +190,18 @@ public class LiteInferenceTests
     }
 
     [Theory]
-    [InlineData("de-en", "Ｇｕｔｅｎ　Ｍｏｒｇｅｎ！")]
-    [InlineData("zh-en", "你好，今天天气很好。")]
-    [InlineData("ja-en", "ｺﾝﾆﾁﾊ　１２３")]
-    [InlineData("de-en", "🚀🛸 ᚠᚢᚦ 𓀀")]
-    [InlineData("ru-en", "Привет 🚀 \uD800 мир")]
-    public async Task Live_unusual_input_returns_a_translation_or_is_rejected(string pair, string line)
+    [InlineData("de-en", "Ｇｕｔｅｎ　Ｍｏｒｇｅｎ！", true)]
+    [InlineData("zh-en", "你好，今天天气很好。", true)]
+    [InlineData("ja-en", "ｺﾝﾆﾁﾊ　１２３", true)]
+    [InlineData("de-en", "🚀🛸 ᚠᚢᚦ 𓀀", false)]
+    [InlineData("ru-en", "Привет 🚀 \uD800 мир", true)]
+    public async Task Live_unusual_input_gives_its_expected_outcome(string pair, string line, bool translated)
     {
         using var translator = await LiveTranslator(pair);
 
-        var output = "";
-        var error = Record.Exception(() => output = translator.Translate(line, TestContext.Current.CancellationToken));
+        var output = translator.Translate(line, TestContext.Current.CancellationToken);
 
-        Assert.True(error is null or InvalidDataException or ArgumentException, $"{error}");
-        Assert.True(error is not null || output is not null);
+        Assert.True(translated != string.IsNullOrWhiteSpace(output), $"{pair}: [{output}]");
     }
 
     [Fact]
@@ -253,7 +233,7 @@ public class LiteInferenceTests
         Assert.Equal(tokeniser.Encode("Guten Morgen! 123"), tokeniser.Encode("Ｇｕｔｅｎ　Ｍｏｒｇｅｎ！　１２３"));
     }
 
-    private static async Task<ILitePairTranslator> LiveTranslator(string pair)
+    internal static async Task<ILitePairTranslator> LiveTranslator(string pair)
     {
         var files = await ModelTestCache.TryGetAllAsync(pair, LiteEngine.RequiredFiles.ToArray());
         Assert.SkipUnless(files is not null, "model files not in the local test cache");
@@ -325,6 +305,28 @@ public class LiteInferenceTests
 
             public void Dispose() => owner.Disposed = true;
         }
+    }
+}
+
+[Collection(SerialTimingCollection.Name)]
+public class LiteInferenceTimingTests
+{
+    [Fact]
+    public async Task Live_cancelling_a_long_decode_stops_it_early()
+    {
+        using var translator = await LiteInferenceTests.LiveTranslator("de-en");
+        var line = string.Join(' ', Enumerable.Repeat("Das Wetter ist heute sehr schön, wir gehen morgen ins Kino.", 20));
+        var full = Stopwatch.StartNew();
+        translator.Translate(line, TestContext.Current.CancellationToken);
+        full.Stop();
+
+        using var cancellation = new CancellationTokenSource(full.Elapsed / 10);
+        var cancelled = Stopwatch.StartNew();
+        Assert.ThrowsAny<OperationCanceledException>(() => translator.Translate(line, cancellation.Token));
+        cancelled.Stop();
+
+        Assert.True(cancelled.Elapsed < full.Elapsed / 2, $"cancelled {cancelled.Elapsed}, full {full.Elapsed}");
+        Assert.False(string.IsNullOrWhiteSpace(translator.Translate("Guten Morgen", TestContext.Current.CancellationToken)));
     }
 }
 
