@@ -119,4 +119,92 @@ File: {2}</value>
   <data name="ShortcutQuit" xml:space="preserve">
     <value>Quit SayWhat</value>
   </data>
+  <data name="MainWindowTitleWithSession" xml:space="preserve">
+    <value>{0} · {1} - SayWhat</value>
+  </data>
+  <data name="PilotAndChannel" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="JumpToLatest" xml:space="preserve">
+    <value>Jump to latest</value>
+  </data>
+  <data name="PilotPickerTitle" xml:space="preserve">
+    <value>Select pilot</value>
+  </data>
+  <data name="PilotPickerHint" xml:space="preserve">
+    <value>Only pilots whose Local log is live are listed. Empty when none.</value>
+  </data>
+  <data name="PilotPickerSelect" xml:space="preserve">
+    <value>Select</value>
+  </data>
+  <data name="PilotPickerCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="BannerRetry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="BannerDismiss" xml:space="preserve">
+    <value>Dismiss</value>
+  </data>
+  <data name="BannerMissingReferenceData" xml:space="preserve">
+    <value>Translation is not available: the EVE ship and system names are missing. SayWhat needs an internet connection to download them.</value>
+  </data>
+  <data name="BannerMissingDetector" xml:space="preserve">
+    <value>Translation is not available: the language detection file is missing. SayWhat needs an internet connection to download it.</value>
+  </data>
+  <data name="BannerMissingReferenceDataAndDetector" xml:space="preserve">
+    <value>Translation is not available: the EVE ship and system names and the language detection file are missing. SayWhat needs an internet connection to download them.</value>
+  </data>
+  <data name="BannerDownloadPercent" xml:space="preserve">
+    <value>Downloading {0}: {1} %</value>
+  </data>
+  <data name="BannerDownloadMegabytes" xml:space="preserve">
+    <value>Downloading {0}: {1} MB</value>
+  </data>
+  <data name="DownloadItemReferenceData" xml:space="preserve">
+    <value>EVE ship and system names</value>
+  </data>
+  <data name="DownloadItemDetector" xml:space="preserve">
+    <value>language detection file</value>
+  </data>
+  <data name="DownloadItemLanguagePair" xml:space="preserve">
+    <value>translation model {0} to {1}</value>
+  </data>
+  <data name="BannerLowDisk" xml:space="preserve">
+    <value>Downloads have stopped because there is not enough disk space. Free some space, then select Retry.</value>
+  </data>
+  <data name="BannerUnreadableLines" xml:space="preserve">
+    <value>Some lines could not be read. They are shown as they appear in the EVE log and are not translated.</value>
+  </data>
+  <data name="BannerSessionNotStarted" xml:space="preserve">
+    <value>SayWhat could not open the channel {0}. Press Ctrl+P to select it again.</value>
+  </data>
+  <data name="StartupSettingsNotOpened" xml:space="preserve">
+    <value>SayWhat cannot start because the settings file could not be opened.
+
+File: {0}
+
+Check that you have access to the file and that no other program is using it, then start SayWhat again.</value>
+  </data>
+  <data name="StartupSettingsNotCreated" xml:space="preserve">
+    <value>SayWhat cannot start because the settings file could not be created.
+
+File: {0}
+
+Check that you can save files in this folder and that the disk is not full, then start SayWhat again.</value>
+  </data>
+  <data name="StartupFailed" xml:space="preserve">
+    <value>SayWhat cannot start because of an unexpected error.
+
+Failed part: {0}</value>
+  </data>
+  <data name="StartupFailedWithPath" xml:space="preserve">
+    <value>SayWhat cannot start because of an unexpected error.
+
+Failed part: {0}
+File or folder: {1}</value>
+  </data>
+  <data name="StartupPartMainWindow" xml:space="preserve">
+    <value>Main window</value>
+  </data>
 </root>
