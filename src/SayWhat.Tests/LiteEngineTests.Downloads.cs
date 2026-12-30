@@ -200,6 +200,11 @@ public sealed partial class LiteEngineTests
 
         public string Translate(string text, CancellationToken cancellation)
         {
+            if (text == LiteEngine.WarmUpLine)
+            {
+                return text;
+            }
+
             cancellation.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
             if (cancellation.IsCancellationRequested)
             {

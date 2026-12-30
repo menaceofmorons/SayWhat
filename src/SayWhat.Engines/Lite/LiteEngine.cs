@@ -14,6 +14,7 @@ public sealed partial class LiteEngine : IEngine
     public const string EncoderFile = "onnx/encoder_model_quantized.onnx";
     public const string DecoderFile = "onnx/decoder_model_merged_quantized.onnx";
     public const int MaxParallelRequests = 1;
+    public const string WarmUpLine = "Hello.";
 
     private const string Pivot = "en";
     private const string Component = "Lite";
@@ -116,7 +117,7 @@ public sealed partial class LiteEngine : IEngine
             foreach (var leg in route)
             {
                 var path = folder.PathFor(leg.Pair);
-                modelHost.Register(KeyFor(leg.Pair), SizeOnDisk(path), _ => Task.FromResult(new LoadedModel(loader(path))));
+                modelHost.Register(KeyFor(leg.Pair), SizeOnDisk(path), _ => Task.FromResult(new LoadedModel(LoadAndWarmUp(leg.Pair))));
             }
 
             return await Task.Run(() => TranslateOnRoute(modelHost, route, protectedText, releasesAtStart, token), CancellationToken.None)
@@ -131,6 +132,22 @@ public sealed partial class LiteEngine : IEngine
         {
             return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
         }
+    }
+
+    // WORKAROUND: ONNX Runtime allocates much of a model's memory on its first inference; one line run inside the load gets it counted.
+    private ILitePairTranslator LoadAndWarmUp(LanguagePair pair)
+    {
+        var translator = loader(folder.PathFor(pair));
+        try
+        {
+            translator.Translate(WarmUpLine, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            support?.Diagnostics.RecordError(Component, exception.GetType().Name, $"{ModelItem.LitePairId(pair)}: warm-up");
+        }
+
+        return translator;
     }
 
     public Task Release()

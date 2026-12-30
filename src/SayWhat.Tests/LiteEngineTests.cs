@@ -131,6 +131,74 @@ public sealed partial class LiteEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Memory_the_first_inference_allocates_is_counted_with_the_load()
+    {
+        Install(root, "de-en");
+        Install(root, "en-ru");
+        var memory = 1000L;
+        var allocated = new HashSet<string>();
+        void Infer(string pair)
+        {
+            if (allocated.Add(pair))
+            {
+                memory += 140;
+            }
+        }
+
+        using var host = new ModelHost(TimeSpan.FromMinutes(10), 500L * 1024 * 1024, TimeProvider.System, memoryInUse: () => memory);
+        var engine = new LiteEngine(
+            folder,
+            catalogue,
+            () => host,
+            path =>
+            {
+                memory += 200;
+                return new FakeTranslator(Path.GetFileName(path), Infer, null, null) { OnWarmUp = Infer };
+            },
+            TimeSpan.FromSeconds(30));
+
+        Assert.True((await engine.Translate("hallo", "de", "ru", TestContext.Current.CancellationToken)).IsSuccess);
+
+        Assert.Equal(2 * (200 + 140), host.LoadedBytes);
+    }
+
+    [Fact]
+    public async Task Each_model_load_runs_one_warm_up_line_before_any_real_line()
+    {
+        Install(root, "de-en");
+        var lines = new List<string>();
+        using var host = new ModelHost(TimeSpan.FromMinutes(10), 500L * 1024 * 1024, TimeProvider.System);
+        var engine = new LiteEngine(folder, catalogue, () => host, _ => new RecordingTranslator(lines), TimeSpan.FromSeconds(30));
+
+        await engine.Translate("a", "de", "en", TestContext.Current.CancellationToken);
+        await engine.Translate("b", "de", "en", TestContext.Current.CancellationToken);
+        await engine.Release();
+        await engine.Translate("c", "de", "en", TestContext.Current.CancellationToken);
+
+        Assert.Equal([LiteEngine.WarmUpLine, "a", "b", LiteEngine.WarmUpLine, "c"], lines);
+    }
+
+    [Fact]
+    public async Task A_failed_warm_up_does_not_fail_the_load()
+    {
+        Install(root, "de-en");
+        using var host = new ModelHost(TimeSpan.FromMinutes(10), 500L * 1024 * 1024, TimeProvider.System);
+        var engine = new LiteEngine(
+            folder,
+            catalogue,
+            () => host,
+            path => new FakeTranslator(Path.GetFileName(path), null, null, null)
+            {
+                OnWarmUp = _ => throw new InvalidDataException("warm-up"),
+            },
+            TimeSpan.FromSeconds(30));
+
+        var result = await engine.Translate("hallo", "de", "en", TestContext.Current.CancellationToken);
+
+        Assert.Equal("hallo|de-en", result.Text);
+    }
+
+    [Fact]
     public async Task Translate_without_a_route_is_no_model()
     {
         var result = await Engine().Translate("hi", "ru", "ko", TestContext.Current.CancellationToken);
@@ -513,13 +581,34 @@ public sealed partial class LiteEngineTests : IDisposable
     private sealed class FakeTranslator(string pair, Action<string>? onTranslate, Func<string, string>? output, Action<string>? onDispose)
         : ILitePairTranslator
     {
+        public Action<string>? OnWarmUp { get; init; }
+
         public string Translate(string text)
         {
+            if (text == LiteEngine.WarmUpLine)
+            {
+                OnWarmUp?.Invoke(pair);
+                return text;
+            }
+
             onTranslate?.Invoke(pair);
             return output is null ? $"{text}|{pair}" : output(text);
         }
 
         public void Dispose() => onDispose?.Invoke(pair);
+    }
+
+    private sealed class RecordingTranslator(List<string> lines) : ILitePairTranslator
+    {
+        public string Translate(string text)
+        {
+            lines.Add(text);
+            return text;
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class StubHandler(HttpStatusCode status, string body) : HttpMessageHandler
