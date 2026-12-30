@@ -1,5 +1,7 @@
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using SayWhat.App.Banners;
 using SayWhat.App.Channel;
 using SayWhat.App.Interop;
 using SayWhat.App.Menu;
@@ -17,7 +19,8 @@ public partial class MainWindow : System.Windows.Window
         this.appearance = appearance;
         InitializeComponent();
         Lines = writeClipboard is null ? new ChannelView() : new ChannelView(writeClipboard);
-        Content = Lines;
+        Content = Layout();
+        Banners.RetryRequested += () => Commands.Invoke(ShellCommand.RetryDownloads);
         Title = Session.WindowTitle;
         Session.Changed += () => Title = Session.WindowTitle;
         ApplyView(appearance.Shown);
@@ -28,6 +31,8 @@ public partial class MainWindow : System.Windows.Window
     public ShellCommands Commands { get; } = new();
 
     public ChannelView Lines { get; }
+
+    public BannerStrip Banners { get; } = new();
 
     public ShownSession Session { get; } = new();
 
@@ -47,6 +52,15 @@ public partial class MainWindow : System.Windows.Window
     {
         base.OnSourceInitialized(e);
         WindowStyleInterop.RemoveMaximizeBox(new WindowInteropHelper(this).Handle);
+    }
+
+    private DockPanel Layout()
+    {
+        var layout = new DockPanel();
+        DockPanel.SetDock(Banners, Dock.Top);
+        layout.Children.Add(Banners);
+        layout.Children.Add(Lines);
+        return layout;
     }
 
     private void ApplyView(ViewSettings view) => Topmost = view.AlwaysOnTop;

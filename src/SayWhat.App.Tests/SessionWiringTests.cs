@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -201,6 +202,84 @@ public sealed class SessionWiringTests : StartupFixture
     });
 
     [Fact]
+    public void FirstRunWithoutModelFiles_NamesThemAndKeepsTranslationOff() => StaThread.Run(() =>
+    {
+        using var rig = new Rig(this, lowDisk: true, modelFiles: false);
+        Assert.Equal(
+            [Strings.BannerMissingReferenceDataAndDetector, Strings.BannerLowDisk],
+            BannerStripTests.Texts(rig.Window.Banners));
+
+        rig.SelectLocal();
+        rig.Toggle();
+        rig.Say("два");
+        Pump(() => rig.Shown.Length == 1);
+
+        Assert.Equal("[10:00:01] Other > два", rig.Shown[0]);
+        Assert.Contains(Strings.BannerMissingReferenceDataAndDetector, BannerStripTests.Texts(rig.Window.Banners));
+        return true;
+    });
+
+    [Fact]
+    public void DetectorDownload_ShowsProgressThenAllowsTranslation() => StaThread.Run(() =>
+    {
+        using var publisher = new HeldDownload();
+        using var rig = new Rig(this, publisher: publisher);
+        var downloading = string.Format(Strings.BannerDownloadPercent, Strings.DownloadItemDetector, 50);
+
+        Pump(() => BannerStripTests.Texts(rig.Window.Banners).Contains(downloading));
+        Assert.Equal([Strings.BannerMissingDetector, downloading], BannerStripTests.Texts(rig.Window.Banners));
+        publisher.Finish();
+        Pump(() => BannerStripTests.Texts(rig.Window.Banners).Length == 0);
+
+        rig.SelectLocal();
+        rig.Toggle();
+        rig.Say("два");
+        Pump(() => rig.Shown.Length == 1 && rig.Shown[0].Contains("EN:"));
+        return true;
+    });
+
+    [Fact]
+    public void LowDisk_GoesOnRetryFromTheBanner() => StaThread.Run(() =>
+    {
+        using var rig = new Rig(this, lowDisk: true);
+        Assert.Equal([Strings.BannerLowDisk], BannerStripTests.Texts(rig.Window.Banners));
+
+        rig.Window.Commands.Invoke(ShellCommand.RetryDownloads);
+        Pump(() => BannerStripTests.Texts(rig.Window.Banners).Length == 0);
+        return true;
+    });
+
+    [Fact]
+    public void UnreadableLine_WarnsUntilTheSessionEnds() => StaThread.Run(() =>
+    {
+        using var rig = new Rig(this);
+        rig.SelectLocal();
+
+        rig.Append("not a chat line\r\n");
+        Pump(() => BannerStripTests.Texts(rig.Window.Banners).Contains(Strings.BannerUnreadableLines));
+        rig.Logs.Release(rig.LocalLog);
+        Pump(() => BannerStripTests.Texts(rig.Window.Banners).Length == 0);
+        return true;
+    });
+
+    [Fact]
+    public void SessionThatCannotStart_IsNamedUntilTheNextSelection() => StaThread.Run(() =>
+    {
+        using var rig = new Rig(this);
+        var notStarted = string.Format(Strings.BannerSessionNotStarted, "Local");
+        FileStream? held = null;
+
+        rig.SelectLocal(
+            () => held = new FileStream(rig.LocalLog, FileMode.Open, FileAccess.Read, FileShare.None),
+            () => rig.Wiring.LastCommand.IsCompleted
+                && BannerStripTests.Texts(rig.Window.Banners).SequenceEqual([notStarted]));
+        held!.Dispose();
+        rig.SelectLocal();
+        Pump(() => BannerStripTests.Texts(rig.Window.Banners).Length == 0);
+        return true;
+    });
+
+    [Fact]
     public async Task ProductionParts_GiveTheLiteEngineItsName()
     {
         var started = startup.Start()!;
@@ -252,7 +331,9 @@ public sealed class SessionWiringTests : StartupFixture
             SessionWiringTests test,
             StandInEngine? engine = null,
             Func<ILanguageDetector>? detector = null,
-            bool lowDisk = false)
+            bool lowDisk = false,
+            bool modelFiles = true,
+            HttpMessageHandler? publisher = null)
         {
             this.test = test;
             var started = test.startup.Start()!;
@@ -267,14 +348,24 @@ public sealed class SessionWiringTests : StartupFixture
 
             var folder = new ModelFolder(Path.Combine(test.root, "models"), LiteEngine.RequiredFiles);
             Directory.CreateDirectory(folder.Root);
-            File.WriteAllBytes(folder.DetectorPath, [1]);
-            new SdeImporter(new TinySde(), new SdeImportOptions { MinimumShipTypes = 1, MinimumSolarSystems = 1 })
-                .Import(folder.ReferenceDatabasePath, CancellationToken.None);
+            if (modelFiles)
+            {
+                if (publisher is null)
+                {
+                    File.WriteAllBytes(folder.DetectorPath, [1]);
+                }
+
+                new SdeImporter(new TinySde(), new SdeImportOptions { MinimumShipTypes = 1, MinimumSolarSystems = 1 })
+                    .Import(folder.ReferenceDatabasePath, CancellationToken.None);
+            }
+
             Models = new ModelServices(
                 folder,
                 state,
                 started.Diagnostics,
-                new DownloadManager(state, started.Diagnostics),
+                publisher is null
+                    ? new DownloadManager(state, started.Diagnostics)
+                    : HeldDownload.ManagerFor(publisher, state, started.Diagnostics),
                 new NoCatalogue(),
                 _ => true);
 
@@ -329,7 +420,7 @@ public sealed class SessionWiringTests : StartupFixture
 
         public string[] Shown => [.. List.Items.Cast<ChannelLineItem>().Select(item => item.DisplayText)];
 
-        public void SelectLocal()
+        public void SelectLocal(Action? beforeChoosing = null, Func<bool>? reached = null)
         {
             var waited = Stopwatch.StartNew();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
@@ -344,6 +435,7 @@ public sealed class SessionWiringTests : StartupFixture
                 if (channels.Items.Count > 0)
                 {
                     timer.Stop();
+                    beforeChoosing?.Invoke();
                     channels.SelectedItem = channels.Items.Cast<LiveChannel>().Single();
                     ((Button)picker.FindName("SelectButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 }
@@ -355,7 +447,7 @@ public sealed class SessionWiringTests : StartupFixture
             };
             timer.Start();
             Window.HandleShortcut(Key.P, ModifierKeys.Control);
-            Pump(() => Window.Title == Title);
+            Pump(reached ?? (() => Window.Title == Title));
         }
 
         public void Toggle()
@@ -367,7 +459,11 @@ public sealed class SessionWiringTests : StartupFixture
         public void Say(string text)
         {
             var index = ++test.second;
-            var line = $"[ 2026.11.24 10:{index / 60:00}:{index % 60:00} ] Other > {text}\r\n";
+            Append($"[ 2026.11.24 10:{index / 60:00}:{index % 60:00} ] Other > {text}\r\n");
+        }
+
+        public void Append(string line)
+        {
             using var stream = new FileStream(LocalLog, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
             stream.Write(Encoding.Unicode.GetBytes(line));
         }
