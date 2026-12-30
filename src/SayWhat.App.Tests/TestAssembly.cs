@@ -1,5 +1,5 @@
 using Xunit.Sdk;
 using Xunit.v3;
 
-// REQUIRED: WPF's component loader is not thread-safe; a concurrent first load breaks that XAML for the whole test process.
+// WORKAROUND: WPF's component loader is not thread-safe; a concurrent first load breaks that XAML for the process (ArgumentOutOfRangeException or NullReferenceException in PackagePart.GetStream).
 [assembly: Parallelization(Mode = ParallelMode.None)]
