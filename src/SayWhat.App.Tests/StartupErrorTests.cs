@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Windows.Threading;
 using SayWhat.App.Resources;
 using SayWhat.App.Startup;
+using SayWhat.Core.Storage;
 
 namespace SayWhat.App.Tests;
 
@@ -62,6 +63,43 @@ public sealed class StartupErrorTests : StartupFixture
     }
 
     [Fact]
+    public void StateDatabaseHeldByAnotherProgram_IsReportedAndRecorded()
+    {
+        startup.Start();
+        Directory.Delete(locations.DefaultLogFolder, recursive: true);
+        using var held = new FileStream(locations.StateDatabase, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        Assert.Null(startup.Start());
+
+        AssertDialog(string.Format(Strings.StartupStateDatabaseNotOpened, locations.StateDatabase));
+        Assert.Contains("StateDatabase: SqliteException", DiagnosticsText());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DamagedStateDatabaseMovedAway_LetsSayWhatStartWithACleanNewOne(bool journalLeftBehind)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(locations.StateDatabase)!);
+        File.WriteAllText(locations.StateDatabase, new string('x', 4096));
+        startup.Start();
+        File.Move(locations.StateDatabase, Path.Combine(root, "moved.db"));
+        if (journalLeftBehind)
+        {
+            File.WriteAllBytes(locations.StateDatabase + "-journal", UnfinishedJournal());
+        }
+
+        var started = startup.Start();
+
+        Assert.NotNull(started?.State);
+        Assert.Single(dialog.Errors);
+        using var connection = started.State.Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name = 'marker';";
+        Assert.Equal(0L, command.ExecuteScalar());
+    }
+
+    [Fact]
     public void MainWindowThatFailsToOpen_IsReportedAndRecorded()
     {
         var diagnostics = startup.Start()!.Diagnostics;
@@ -82,6 +120,24 @@ public sealed class StartupErrorTests : StartupFixture
 
         Assert.True(startup.TryOpenWindow(handlers, () => { }));
         Assert.Empty(dialog.Errors);
+    }
+
+    private byte[] UnfinishedJournal()
+    {
+        var path = Path.Combine(root, "donor.db");
+        using var connection = StateDatabase.Open(path).Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE marker (content BLOB); INSERT INTO marker VALUES (zeroblob(100));";
+        command.ExecuteNonQuery();
+        command.CommandText =
+            "PRAGMA cache_size = 1; BEGIN; UPDATE marker SET content = zeroblob(200); "
+            + "INSERT INTO marker VALUES (zeroblob(100000));";
+        command.ExecuteNonQuery();
+        using var journal = new FileStream(path + "-journal", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var bytes = new byte[journal.Length];
+        journal.ReadExactly(bytes);
+        Assert.NotEmpty(bytes);
+        return bytes;
     }
 
     private void AssertDialog(string expected)

@@ -204,6 +204,15 @@ Failed part: {0}</value>
 Failed part: {0}
 File or folder: {1}</value>
   </data>
+  <data name="StartupStateDatabaseNotOpened" xml:space="preserve">
+    <value>SayWhat cannot start because the state database could not be opened.
+
+File: {0}
+
+Check that you have access to the file and its folder, that the disk is not full and that no other program is using the file, then start SayWhat again.
+
+If it still fails, the file itself may be the problem. You can move it to another folder without affecting your settings, downloaded models or session logs. SayWhat then creates a new one, if it can write to the folder. The window returns to its default position and size, interrupted downloads start again from the beginning, and SayWhat no longer remembers when each model was last used or which language pairs have no model.</value>
+  </data>
   <data name="StartupPartMainWindow" xml:space="preserve">
     <value>Main window</value>
   </data>

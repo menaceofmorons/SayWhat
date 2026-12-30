@@ -72,16 +72,19 @@ public sealed class AppStartupTests : StartupFixture
     }
 
     [Fact]
-    public void DamagedStateDatabase_IsRecordedAndStartUpContinues()
+    public void DamagedStateDatabase_IsReportedRecordedAndLeftUntouched()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(locations.StateDatabase)!);
         File.WriteAllText(locations.StateDatabase, new string('x', 4096));
+        var damaged = File.ReadAllBytes(locations.StateDatabase);
 
         var started = startup.Start();
 
-        Assert.NotNull(started);
-        Assert.Null(started.State);
-        Assert.Contains("StateDatabase: SqliteException", File.ReadAllText(started.Diagnostics.FilePath));
+        Assert.Null(started);
+        var (_, message) = Assert.Single(dialog.Errors);
+        Assert.Equal(string.Format(Strings.StartupStateDatabaseNotOpened, locations.StateDatabase), message);
+        Assert.Contains("StateDatabase: SqliteException", File.ReadAllText(Assert.Single(DiagnosticsFiles())));
+        Assert.Equal(damaged, File.ReadAllBytes(locations.StateDatabase));
     }
 
     [Fact]
