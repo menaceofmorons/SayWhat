@@ -35,6 +35,10 @@ internal sealed class StandInEngine : IEngine
 
     public bool Holds { get; init; }
 
+    public string? HeldText { get; init; }
+
+    public string? FailedText { get; init; }
+
     public EngineDescription Describe() => new("Stand-in", EngineLocality.Local, "characters", false, 1);
 
     public Task<PrepareResult> Prepare(string sourceLanguage, string targetLanguage, CancellationToken cancellation) =>
@@ -44,12 +48,14 @@ internal sealed class StandInEngine : IEngine
         string protectedText, string sourceLanguage, string targetLanguage, CancellationToken cancellation)
     {
         Requests.Enqueue(protectedText);
-        if (Holds)
+        if (Holds || protectedText == HeldText)
         {
             await answer.Task.WaitAsync(cancellation);
         }
 
-        return TranslationResult.Success("EN:" + protectedText);
+        return protectedText == FailedText
+            ? TranslationResult.Failure(EngineErrorCategory.BadResponse)
+            : TranslationResult.Success("EN:" + protectedText);
     }
 
     public Task Release() => Task.CompletedTask;

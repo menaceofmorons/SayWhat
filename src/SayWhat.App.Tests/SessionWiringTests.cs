@@ -26,7 +26,7 @@ using SayWhat.Engines.Lite;
 namespace SayWhat.App.Tests;
 
 [Collection(nameof(ShownWindows))]
-public sealed class SessionWiringTests : StartupFixture
+public sealed partial class SessionWiringTests : StartupFixture
 {
     private const string Rule = "---------------------------------------------------------------";
     private const string Title = "Pilot One · Local - SayWhat";
@@ -371,15 +371,7 @@ public sealed class SessionWiringTests : StartupFixture
 
             var eveFolder = Directory.CreateDirectory(started.Settings.General.EveLogFolder).FullName;
             LocalLog = Path.Combine(eveFolder, "Local_20261124_090000_1.txt");
-            var header = string.Join(
-                "\r\n",
-                Rule,
-                "  Channel ID:      local",
-                "  Channel Name:    Local",
-                "  Listener:        Pilot One",
-                "  Session started: 2026.11.24 09:00:00",
-                Rule) + "\r\n";
-            File.WriteAllText(LocalLog, header, Encoding.Unicode);
+            WriteHeader(LocalLog, "local", "Local");
             Logs.Hold(LocalLog);
             LogFolder = started.Settings.General.SayWhatLogFolder;
 
@@ -420,7 +412,10 @@ public sealed class SessionWiringTests : StartupFixture
 
         public string[] Shown => [.. List.Items.Cast<ChannelLineItem>().Select(item => item.DisplayText)];
 
-        public void SelectLocal(Action? beforeChoosing = null, Func<bool>? reached = null)
+        public void SelectLocal(Action? beforeChoosing = null, Func<bool>? reached = null) =>
+            Select("Local", reached ?? (() => Window.Title == Title), beforeChoosing);
+
+        public void Select(string channelName, Func<bool> reached, Action? beforeChoosing = null)
         {
             var waited = Stopwatch.StartNew();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
@@ -436,7 +431,7 @@ public sealed class SessionWiringTests : StartupFixture
                 {
                     timer.Stop();
                     beforeChoosing?.Invoke();
-                    channels.SelectedItem = channels.Items.Cast<LiveChannel>().Single();
+                    channels.SelectedItem = channels.Items.Cast<LiveChannel>().Single(channel => channel.ChannelName == channelName);
                     ((Button)picker.FindName("SelectButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 }
                 else if (waited.Elapsed > Patience)
@@ -447,7 +442,7 @@ public sealed class SessionWiringTests : StartupFixture
             };
             timer.Start();
             Window.HandleShortcut(Key.P, ModifierKeys.Control);
-            Pump(reached ?? (() => Window.Title == Title));
+            Pump(reached);
         }
 
         public void Toggle()
@@ -456,16 +451,40 @@ public sealed class SessionWiringTests : StartupFixture
             Pump(() => Wiring.LastCommand.IsCompleted);
         }
 
-        public void Say(string text)
+        public void Say(string text, string speaker = "Other", string? log = null) =>
+            Append(ChatLine(speaker, text), log);
+
+        public string ChatLine(string speaker, string text)
         {
             var index = ++test.second;
-            Append($"[ 2026.11.24 10:{index / 60:00}:{index % 60:00} ] Other > {text}\r\n");
+            return $"[ 2026.11.24 10:{index / 60:00}:{index % 60:00} ] {speaker} > {text}\r\n";
         }
 
-        public void Append(string line)
+        public void Append(string lines, string? log = null)
         {
-            using var stream = new FileStream(LocalLog, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-            stream.Write(Encoding.Unicode.GetBytes(line));
+            using var stream = new FileStream(log ?? LocalLog, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            stream.Write(Encoding.Unicode.GetBytes(lines));
+        }
+
+        public string OpenPrivateConversation(string channelName)
+        {
+            var path = Path.Combine(Path.GetDirectoryName(LocalLog)!, channelName + "_20261124_090100_1.txt");
+            WriteHeader(path, "private_1", channelName);
+            Logs.Hold(path);
+            return path;
+        }
+
+        private static void WriteHeader(string path, string channelId, string channelName)
+        {
+            var header = string.Join(
+                "\r\n",
+                Rule,
+                "  Channel ID:      " + channelId,
+                "  Channel Name:    " + channelName,
+                "  Listener:        Pilot One",
+                "  Session started: 2026.11.24 09:00:00",
+                Rule) + "\r\n";
+            File.WriteAllText(path, header, Encoding.Unicode);
         }
 
         public void Dispose()
