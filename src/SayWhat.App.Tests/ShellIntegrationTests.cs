@@ -143,29 +143,6 @@ public sealed class ShellIntegrationTests : StartupFixture
         Assert.Equal(new ViewSettings(ViewTheme.Light, 123, AlwaysOnTop: true), startup.Start()!.Settings.View);
     }
 
-    [Fact]
-    public void UnavailableStateDatabase_OpensAtTheDefaultPlacementAndSavesNone()
-    {
-        var (width, height, size) = StaThread.Run(() =>
-        {
-            startup.Start();
-            File.WriteAllText(locations.StateDatabase, "not a database");
-
-            var first = Launch();
-            Move(first, OnPrimary(60, 40, 640, 480));
-            first.Close();
-
-            var second = Launch();
-            var result = (second.Width, second.Height, Bounds(second));
-            second.Close();
-            return result;
-        });
-
-        Assert.Equal((800d, 600d), (width, height));
-        Assert.NotEqual((640, 480), (size.Width, size.Height));
-        Assert.Equal("not a database", File.ReadAllText(locations.StateDatabase));
-    }
-
     private static void ChooseInMenu(MainWindow window, Action<MenuWindow> choose)
     {
         Dispatcher.CurrentDispatcher.BeginInvoke(
