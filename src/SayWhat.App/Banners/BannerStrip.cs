@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using SayWhat.App.Resources;
 using SayWhat.Core.Downloads;
 using SayWhat.Core.Models;
@@ -14,6 +15,7 @@ public sealed class BannerStrip : StackPanel
     private const long BytesPerMegabyte = 1024 * 1024;
 
     private readonly List<BannerRow> rows = [];
+    private readonly OrderedDictionary<string, DownloadProgress> pending = new(StringComparer.Ordinal);
 
     public BannerStrip() => Visibility = Visibility.Collapsed;
 
@@ -79,7 +81,38 @@ public sealed class BannerStrip : StackPanel
         Show(Urgency.Download, text, progress.ItemId);
     }
 
+    public void PostDownload(DownloadProgress progress)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+        lock (pending)
+        {
+            var scheduled = pending.Count > 0;
+            pending[progress.ItemId] = progress;
+            if (scheduled)
+            {
+                return;
+            }
+        }
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, ShowPendingDownloads);
+    }
+
     public void EndDownload(string itemId) => Remove(Urgency.Download, itemId);
+
+    private void ShowPendingDownloads()
+    {
+        DownloadProgress[] latest;
+        lock (pending)
+        {
+            latest = [.. pending.Values];
+            pending.Clear();
+        }
+
+        foreach (var progress in latest)
+        {
+            ShowDownload(progress);
+        }
+    }
 
     private static string Format(string format, params object[] values) =>
         string.Format(CultureInfo.CurrentCulture, format, values);
