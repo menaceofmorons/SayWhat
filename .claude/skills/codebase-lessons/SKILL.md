@@ -70,7 +70,7 @@ metadata:
 - State database steps are numbered by list position: when parallel work streams each add one, a development `state.db` written before the merge by the later-numbered branch stops opening; delete it. (WS-2.2)
 - `SessionLineStore.Changed` is asynchronous: await `FlushAsync` before asserting on events or finishing a consumer, never inside a `Changed` handler. (WS-2.6)
 - To test a failed write on Windows hold the file open: `FileShare.None` fails an append; `FileShare.ReadWrite` lets appends through but fails `File.Move(overwrite)`. For the same reason, never poll a SayWhat log in a tight loop while its session runs. (WS-2.6)
-- `TranslationQueue.DisposeAsync` fails unfinished lines instead of draining; in a test, wait for final line states or `Completed` before disposing. (WS-2.6)
+- `TranslationQueue.DisposeAsync` fails unfinished lines instead of draining; in a test, wait for final line states or `Completed` before disposing. A `TimeProvider` timer on Windows can fire a few ms early or late: check deadlines where work is dispatched, and test expiry with a controlled clock. (WS-2.6)
 - Lines in a short-download hold are not in `SessionLineStore`: dispose `PipelineFront` (or call `ReleaseHeld`) before `store.FailPending`. (WS-2.6)
 - `DownloadManager` accepts only the publisher hosts; a stubbed download in a test must use one of their URLs; `SessionIntegrationTests` shows the real `ModelServices` composed offline. (WS-2.6)
 
