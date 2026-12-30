@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
 using SayWhat.Core.Downloads;
 using SayWhat.Core.Engines;
 using SayWhat.Core.Models;
@@ -15,6 +16,7 @@ public sealed partial class LiteEngine : IEngine
     public const int MaxParallelRequests = 1;
 
     private const string Pivot = "en";
+    private const string Component = "Lite";
 
     public static IReadOnlyList<string> RequiredFiles { get; } =
         [SourceTokeniserFile, TargetTokeniserFile, VocabularyFile, EncoderFile, DecoderFile];
@@ -24,15 +26,18 @@ public sealed partial class LiteEngine : IEngine
     private readonly Func<ModelHost> hostFactory;
     private readonly Func<string, ILitePairTranslator> loader;
     private readonly TimeSpan requestTimeout;
+    private readonly LiteModelSupport? support;
     private readonly object gate = new();
     private ModelHost? host;
+    private int releases;
 
     public LiteEngine(
         ModelFolder folder,
         ILiteModelCatalogue catalogue,
         Func<ModelHost> hostFactory,
         Func<string, ILitePairTranslator> loader,
-        TimeSpan requestTimeout)
+        TimeSpan requestTimeout,
+        LiteModelSupport? support = null)
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(catalogue);
@@ -44,6 +49,7 @@ public sealed partial class LiteEngine : IEngine
         this.hostFactory = hostFactory;
         this.loader = loader;
         this.requestTimeout = requestTimeout;
+        this.support = support;
     }
 
     public EngineDescription Describe() =>
@@ -51,16 +57,35 @@ public sealed partial class LiteEngine : IEngine
 
     public async Task<PrepareResult> Prepare(string sourceLanguage, string targetLanguage, CancellationToken cancellation)
     {
-        var route = await ResolveRoute(sourceLanguage, targetLanguage, cancellation).ConfigureAwait(false);
-        if (route is null)
+        try
         {
-            return new PrepareResult.NoModel();
-        }
+            var route = await ResolveRoute(sourceLanguage, targetLanguage, cancellation).ConfigureAwait(false);
+            if (route is null)
+            {
+                return new PrepareResult.NoModel();
+            }
 
-        var missing = route.Where(leg => !leg.OnDisk).ToList();
-        return missing.Count == 0
-            ? new PrepareResult.Ready()
-            : new PrepareResult.NeedsDownload(missing.Sum(leg => leg.DownloadBytes));
+            var missing = route.Where(leg => !leg.OnDisk).ToList();
+            if (missing.Count == 0)
+            {
+                return new PrepareResult.Ready();
+            }
+
+            var size = missing.Sum(leg => leg.DownloadBytes);
+            if (support is null)
+            {
+                return new PrepareResult.NeedsDownload(size);
+            }
+
+            var retryAt = missing.Select(leg => support.Downloader.RetryAt(leg.Pair)).Max();
+            return retryAt is null
+                ? new PrepareResult.NeedsDownload(size, DownloadMissing(support, missing))
+                : new PrepareResult.Unavailable($"Model download failed; next attempt after {retryAt:u}");
+        }
+        catch (Exception exception) when (!cancellation.IsCancellationRequested)
+        {
+            return new PrepareResult.Unavailable(exception.Message);
+        }
     }
 
     public async Task<TranslationResult> Translate(
@@ -70,12 +95,33 @@ public sealed partial class LiteEngine : IEngine
         CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(protectedText);
-        IReadOnlyList<Leg>? route;
-        using var routeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        routeTimeout.CancelAfter(requestTimeout);
+        var releasesAtStart = Volatile.Read(ref releases);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        request.CancelAfter(requestTimeout);
+        var token = request.Token;
         try
         {
-            route = await ResolveRoute(sourceLanguage, targetLanguage, routeTimeout.Token).ConfigureAwait(false);
+            var route = await ResolveRoute(sourceLanguage, targetLanguage, token).ConfigureAwait(false);
+            if (route is null)
+            {
+                return TranslationResult.Failure(EngineErrorCategory.NoModel);
+            }
+
+            if (route.Any(leg => !leg.OnDisk))
+            {
+                return TranslationResult.Failure(EngineErrorCategory.Unavailable, "Model not downloaded");
+            }
+
+            var modelHost = CurrentHost();
+            foreach (var leg in route)
+            {
+                var path = folder.PathFor(leg.Pair);
+                modelHost.Register(KeyFor(leg.Pair), SizeOnDisk(path), _ => Task.FromResult(new LoadedModel(loader(path))));
+            }
+
+            return await Task.Run(() => TranslateOnRoute(modelHost, route, protectedText, releasesAtStart, token), CancellationToken.None)
+                .WaitAsync(token)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
@@ -85,53 +131,26 @@ public sealed partial class LiteEngine : IEngine
         {
             return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
         }
-
-        if (route is null)
-        {
-            return TranslationResult.Failure(EngineErrorCategory.NoModel);
-        }
-
-        if (route.Any(leg => !leg.OnDisk))
-        {
-            return TranslationResult.Failure(EngineErrorCategory.Unavailable, "Model not downloaded");
-        }
-
-        var modelHost = CurrentHost();
-        foreach (var leg in route)
-        {
-            var path = folder.PathFor(leg.Pair);
-            modelHost.Register(KeyFor(leg.Pair), SizeOnDisk(path), _ => Task.FromResult(new LoadedModel(loader(path))));
-        }
-
-        try
-        {
-            return await Task.Run(() => TranslateOnRoute(modelHost, route, protectedText, cancellation), CancellationToken.None)
-                .WaitAsync(requestTimeout, cancellation)
-                .ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            return TranslationResult.Failure(EngineErrorCategory.Timeout);
-        }
     }
 
     public Task Release()
     {
-        ModelHost? released;
+        ModelHost? current;
         lock (gate)
         {
-            released = host;
-            host = null;
+            releases++;
+            current = host;
         }
 
-        released?.Dispose();
+        current?.UnloadAll();
         return Task.CompletedTask;
     }
 
-    private static async Task<TranslationResult> TranslateOnRoute(
+    private async Task<TranslationResult> TranslateOnRoute(
         ModelHost modelHost,
         IReadOnlyList<Leg> route,
         string text,
+        int releasesAtStart,
         CancellationToken cancellation)
     {
         ModelChain chain;
@@ -145,24 +164,96 @@ public sealed partial class LiteEngine : IEngine
             return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
         }
 
-        using (chain)
+        try
         {
-            try
+            MarkUsed(route);
+            var current = text;
+            foreach (var lease in chain.Leases)
             {
-                var current = text;
-                foreach (var lease in chain.Leases)
-                {
-                    current = ((ILitePairTranslator)lease.Session).Translate(current);
-                }
+                current = ((ILitePairTranslator)lease.Session).Translate(current, cancellation);
+            }
 
-                return text.Length > 0 && string.IsNullOrWhiteSpace(current)
-                    ? TranslationResult.Failure(EngineErrorCategory.BadResponse, "Empty translation")
-                    : TranslationResult.Success(current);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            return text.Length > 0 && string.IsNullOrWhiteSpace(current)
+                ? TranslationResult.Failure(EngineErrorCategory.BadResponse, "Empty translation")
+                : TranslationResult.Success(current);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return TranslationResult.Failure(EngineErrorCategory.BadResponse, exception.Message);
+        }
+        finally
+        {
+            chain.Dispose();
+            if (releasesAtStart != Volatile.Read(ref releases))
             {
-                return TranslationResult.Failure(EngineErrorCategory.BadResponse, exception.Message);
+                modelHost.UnloadAll();
             }
+        }
+    }
+
+    private async Task<PrepareResult> DownloadMissing(LiteModelSupport models, IReadOnlyList<Leg> missing)
+    {
+        var outcomes = await Task.WhenAll(missing.Select(leg => DownloadPair(models, leg.Pair)).ToArray()).ConfigureAwait(false);
+        return outcomes.FirstOrDefault(outcome => outcome is PrepareResult.NoModel)
+            ?? outcomes.FirstOrDefault(outcome => outcome is PrepareResult.Unavailable)
+            ?? new PrepareResult.Ready();
+    }
+
+    private async Task<PrepareResult> DownloadPair(LiteModelSupport models, LanguagePair pair)
+    {
+        try
+        {
+            var result = await models.Downloader.DownloadAsync(pair, _ => CheckLoads(pair)).ConfigureAwait(false);
+            if (result is null)
+            {
+                WriteState(pair, () => models.NoModelPairs.Record(pair));
+                return new PrepareResult.NoModel();
+            }
+
+            return result.Succeeded
+                ? new PrepareResult.Ready()
+                : new PrepareResult.Unavailable($"{result.Failure}: {result.Detail}");
+        }
+        catch (Exception exception)
+        {
+            return new PrepareResult.Unavailable(exception.Message);
+        }
+    }
+
+    private Task<bool> CheckLoads(LanguagePair pair)
+    {
+        using var translator = loader(folder.PathFor(pair));
+        return Task.FromResult(true);
+    }
+
+    private void MarkUsed(IReadOnlyList<Leg> route)
+    {
+        if (support is null)
+        {
+            return;
+        }
+
+        foreach (var leg in route)
+        {
+            WriteState(leg.Pair, () =>
+            {
+                if (!support.Inventory.MarkUsed(ModelItem.LitePairId(leg.Pair)))
+                {
+                    support.Inventory.AddLitePair(leg.Pair);
+                }
+            });
+        }
+    }
+
+    private void WriteState(LanguagePair pair, Action write)
+    {
+        try
+        {
+            write();
+        }
+        catch (Exception exception) when (exception is SqliteException or IOException)
+        {
+            support?.Diagnostics.RecordError(Component, exception.GetType().Name, $"{ModelItem.LitePairId(pair)}: state");
         }
     }
 
@@ -182,15 +273,20 @@ public sealed partial class LiteEngine : IEngine
             return [direct];
         }
 
-        if (source == Pivot || target == Pivot || source == target)
+        var toPivot = new LanguagePair(source, Pivot);
+        var fromPivot = new LanguagePair(Pivot, target);
+        if (source == Pivot || target == Pivot || source == target || IsKnownMissing(toPivot) || IsKnownMissing(fromPivot))
         {
             return null;
         }
 
-        var first = await ResolveLeg(new LanguagePair(source, Pivot), cancellation).ConfigureAwait(false);
-        var second = await ResolveLeg(new LanguagePair(Pivot, target), cancellation).ConfigureAwait(false);
+        var first = await ResolveLeg(toPivot, cancellation).ConfigureAwait(false);
+        var second = await ResolveLeg(fromPivot, cancellation).ConfigureAwait(false);
         return first is null || second is null ? null : [first, second];
     }
+
+    private bool IsKnownMissing(LanguagePair pair) =>
+        !folder.IsComplete(pair) && support is not null && support.NoModelPairs.IsSkipped(pair);
 
     private async Task<Leg?> ResolveLeg(LanguagePair pair, CancellationToken cancellation)
     {
@@ -199,7 +295,17 @@ public sealed partial class LiteEngine : IEngine
             return new Leg(pair, true, 0);
         }
 
+        if (IsKnownMissing(pair))
+        {
+            return null;
+        }
+
         var size = await catalogue.FindSizeAsync(pair, cancellation).ConfigureAwait(false);
+        if (support is not null)
+        {
+            WriteState(pair, size is null ? () => support.NoModelPairs.Record(pair) : () => support.NoModelPairs.Remove(pair));
+        }
+
         return size is null ? null : new Leg(pair, false, size.Value);
     }
 
