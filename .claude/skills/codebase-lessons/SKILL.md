@@ -72,7 +72,7 @@ metadata:
 - To test a failed write on Windows hold the file open: `FileShare.None` fails an append; `FileShare.ReadWrite` lets appends through but fails `File.Move(overwrite)`. For the same reason, never poll a SayWhat log in a tight loop while its session runs. (WS-2.6)
 - `TranslationQueue.DisposeAsync` fails unfinished lines instead of draining; in a test, wait for final line states or `Completed` before disposing. A `TimeProvider` timer on Windows can fire a few ms early or late: check deadlines where work is dispatched, and test expiry with a controlled clock. (WS-2.6)
 - Lines in a short-download hold are not in `SessionLineStore`: dispose `PipelineFront` (or call `ReleaseHeld`) before `store.FailPending`. (WS-2.6)
-- `DownloadManager` accepts only the publisher hosts; a stubbed download in a test must use one of their URLs; `SessionIntegrationTests` shows the real `ModelServices` composed offline. With model files missing and no stub, `ModelServices.Start()` downloads for real unless the `low-disk` flag is set; app tests stub through `SessionWiringDoubles`. (WS-2.6, WS-2.7)
+- `DownloadManager` accepts only the publisher hosts; a stubbed download in a test must use one of their URLs; `SessionIntegrationTests` shows the real `ModelServices` composed offline. With model files missing and no stub, `ModelServices.Start()` downloads for real unless the `low-disk` flag is set; app tests stub through `SessionWiringDoubles`, which calls the constructor by reflection with a fixed argument count, so a new parameter fails at run time, not at build. (WS-2.6, WS-2.7)
 
 ### Dependencies
 - Inspect a NuGet package without a build: download `https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg` and open it as a zip. (WS-1.3)
