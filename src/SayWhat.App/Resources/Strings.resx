@@ -207,4 +207,10 @@ File or folder: {1}</value>
   <data name="StartupPartMainWindow" xml:space="preserve">
     <value>Main window</value>
   </data>
+  <data name="StartupPartModelFolder" xml:space="preserve">
+    <value>Model folder</value>
+  </data>
+  <data name="StartupPartSettings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
 </root>
