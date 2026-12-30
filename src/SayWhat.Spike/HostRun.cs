@@ -4,6 +4,8 @@ using SayWhat.Core.Lines;
 using SayWhat.Core.LogIngest;
 using SayWhat.Core.Pipeline;
 using SayWhat.Core.ReferenceData;
+using SayWhat.Core.Routing;
+using SayWhat.Core.Settings;
 
 namespace SayWhat.Spike;
 
@@ -31,8 +33,13 @@ public sealed class HostRun(
         var writer = TextWriter.Synchronized(output);
         var store = new SessionLineStore();
         using var printer = new OrderedPrinter(store, writer, printWaitMax ?? PipelineFront.QueueWaitMax);
-        var stage = new TranslateStage(store, engine);
-        var front = new PipelineFront(store, detector, reference, options.Target, options.TranslationEnabled, pending => stage.Submit(pending));
+        var lite = new EngineSettings(SettingsDefaults.LiteEngineName, EngineType.Lite, SettingsDefaults.LocalRequestTimeoutSeconds);
+        var queue = new TranslationQueue(
+            store,
+            new RulesEngine([lite]),
+            new Dictionary<string, IEngine> { [lite.Name] = engine },
+            SettingsDefaults.Thresholds);
+        var front = new PipelineFront(store, detector, reference, options.Target, options.TranslationEnabled, pending => queue.Submit(pending));
         using var ingest = new SessionIngest(
             watcher,
             channel,
@@ -43,7 +50,7 @@ public sealed class HostRun(
         store.Faulted += PrintFault;
         ingest.Faulted += PrintFault;
         front.Faulted += PrintFault;
-        stage.Faulted += PrintFault;
+        queue.Faulted += PrintFault;
         ingest.SessionEnded += () => ended.TrySetResult();
         using var stopRegistration = stop.Register(() => ended.TrySetResult());
 
@@ -67,7 +74,7 @@ public sealed class HostRun(
             ingest.Dispose();
             watcher.Dispose();
             await front.DisposeAsync().ConfigureAwait(false);
-            await stage.DisposeAsync().ConfigureAwait(false);
+            await queue.DisposeAsync().ConfigureAwait(false);
             await store.FlushAsync(CancellationToken.None).ConfigureAwait(false);
             printer.Complete();
         }

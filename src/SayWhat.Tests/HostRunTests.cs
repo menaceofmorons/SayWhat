@@ -263,7 +263,7 @@ public sealed class HostRunTests : IDisposable
         WaitForHost("following");
 
         Append(path, "utf16le", Line("Other", Russian));
-        WaitForHost("[host] fault TranslateStage InvalidOperationException");
+        WaitForHost("[host] fault TranslationQueue InvalidOperationException");
         await EndSession(path, run);
     }
 
