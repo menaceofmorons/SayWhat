@@ -26,7 +26,9 @@ public class LineLayoutTests
     [InlineData("zh-Hans", "ZH")]
     [InlineData("zh_TW", "ZH")]
     [InlineData("de", "DE")]
-    public void BadgeIsTwoCapitalLetters(string code, string badge) =>
+    [InlineData("sah", "SAH")]
+    [InlineData("ckb", "CKB")]
+    public void BadgeIsTheCodeInCapitalLetters(string code, string badge) =>
         Assert.Equal(badge, LineLayout.Badge(LineTestData.Make(1, LineState.Pending, code)));
 
     [Fact]

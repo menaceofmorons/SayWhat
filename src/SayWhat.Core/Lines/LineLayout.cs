@@ -52,6 +52,6 @@ public static class LineLayout
 
         var end = languageCode.IndexOfAny(['-', '_']);
         var primary = end < 0 ? languageCode : languageCode[..end];
-        return primary.Length == 2 ? primary.ToUpperInvariant() : null;
+        return primary.Length is 2 or 3 ? primary.ToUpperInvariant() : null;
     }
 }
