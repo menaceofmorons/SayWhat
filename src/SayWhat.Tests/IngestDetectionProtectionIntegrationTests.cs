@@ -5,6 +5,8 @@ using SayWhat.Core.Lines;
 using SayWhat.Core.LogIngest;
 using SayWhat.Core.Pipeline;
 using SayWhat.Core.ReferenceData;
+using SayWhat.Core.Routing;
+using SayWhat.Core.Settings;
 using SayWhat.Platform.Windows;
 using SayWhat.Platform.Windows.LogIngest;
 
@@ -118,7 +120,11 @@ public sealed class IngestDetectionProtectionIntegrationTests : IClassFixture<Fa
         var faults = new List<SessionFault>();
         var warnings = new List<ParseWarning>();
         using var ended = new ManualResetEventSlim();
-        var stage = new TranslateStage(store, engine);
+        var stage = new TranslationQueue(
+            store,
+            new RulesEngine([new EngineSettings("Lite", EngineType.Lite, 20)]),
+            new Dictionary<string, IEngine> { ["Lite"] = engine },
+            SettingsDefaults.Thresholds);
         var front = new PipelineFront(
             store,
             new FastTextLanguageDetector(model.ModelPath),
