@@ -59,6 +59,10 @@ public class CommonEnglishTests(FastTextModelFixture fixture) : IClassFixture<Fa
     [InlineData("wait gracias")]
     [InlineData("c'est")]
     [InlineData("wait привет")]
+    [InlineData("ok <3 te quiero mucho >.<")]
+    [InlineData("super <3 merci les gars >_<")]
+    [InlineData("hi <3 danke euch allen ->")]
+    [InlineData("hi <u te quiero mucho >_<")]
     public void LineWithAnyOtherWord_GoesToTheDetector(string text)
     {
         var detector = new GermanDetector();

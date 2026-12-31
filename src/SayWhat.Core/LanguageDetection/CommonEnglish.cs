@@ -8,7 +8,9 @@ public static class CommonEnglish
 
     private const string ListResource = "SayWhat.Core.LanguageDetection.CommonEnglishWords.txt";
 
-    private static readonly Regex Markup = new("<[^>]*>", RegexOptions.CultureInvariant);
+    private static readonly Regex Markup = new(
+        @"</?(?:b|i|u|br)\s*/?>|</?(?:color|font)\b[^<>]*>",
+        RegexOptions.CultureInvariant);
 
     private static readonly Regex Word = new(
         @"\p{L}[\p{L}\p{M}]*(?:'\p{L}[\p{L}\p{M}]*)*",
