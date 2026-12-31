@@ -14,4 +14,9 @@
     <InternalsVisibleTo Include="SayWhat.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="LanguageDetection\CommonEnglishWords.txt" LogicalName="SayWhat.Core.LanguageDetection.CommonEnglishWords.txt" />
+    <None Update="LanguageDetection\CommonEnglishWords.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" TargetPath="CommonEnglishWords.NOTICE.txt" />
+  </ItemGroup>
+
 </Project>

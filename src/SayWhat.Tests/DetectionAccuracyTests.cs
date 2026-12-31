@@ -118,7 +118,7 @@ public class DetectionAccuracyTests(FastTextModelFixture fixture) : IClassFixtur
         {
             var setAside = SetAside.Apply(line.Text, DetectionEvaluation.ShipNames);
             var script = ScriptCheck.Check(setAside.Text);
-            if (script.Kind is not (ScriptCheckKind.Latin or ScriptCheckKind.SharedScript))
+            if (script.Kind is not (ScriptCheckKind.Latin or ScriptCheckKind.SharedScript) || CommonEnglish.IsWholeLine(setAside.Text))
             {
                 continue;
             }
