@@ -184,7 +184,7 @@ public class DetectionFlowIntegrationTests(FastTextModelFixture fixture) : IClas
         Assert.Same(core, typeof(DetectionResult).Assembly);
         Assert.Same(core, typeof(DetectionOutcome).Assembly);
         Assert.True(typeof(ILanguageDetector).IsAssignableFrom(typeof(FastTextLanguageDetector)));
-        Assert.Equal(["Confidence", "DominantScript", "IsUnknown", "LanguageCode"], Properties(typeof(DetectionResult)));
+        Assert.Equal(["Confidence", "DominantScript", "IsUnknown", "LanguageCode", "RawScore"], Properties(typeof(DetectionResult)));
         Assert.Equal(["Confidence", "Kind", "LanguageCode"], Properties(typeof(DetectionOutcome)));
         Assert.Equal(["IsReady"], Properties(typeof(ILanguageDetector)));
         Assert.Equal(["Detect"], typeof(ILanguageDetector).GetMethods().Where(method => !method.IsSpecialName).Select(method => method.Name).Order());

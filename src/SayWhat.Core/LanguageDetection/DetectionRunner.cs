@@ -88,7 +88,8 @@ public static class DetectionRunner
         var isWeakShortGuess = isLatin
             && outcome.Kind == DetectionOutcomeKind.Detected
             && ShortLatinLines.Includes(text)
-            && result.Confidence < ShortLatinLines.OtherLanguageFloor;
+            && (result.Confidence < ShortLatinLines.OtherLanguageFloor
+                || (result.LanguageCode != "en" && result.RawScore < ShortLatinLines.OtherLanguageRawFloor));
         return isWeakShortGuess ? DetectionOutcome.Unknown : outcome;
     }
 

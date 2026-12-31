@@ -63,10 +63,12 @@ public sealed class FastTextLanguageDetector : ILanguageDetector, IDisposable
                 .Where(prediction => candidates is null || candidates.Contains(prediction.LanguageCode));
             var best = script == TextScript.Latin && ShortLatinLines.Includes(line)
                 ? ShortLatinLines.Rank(remaining)
-                : remaining.Select(prediction => ((string LanguageCode, double Share)?)prediction).FirstOrDefault();
+                : remaining
+                    .Select(prediction => ((string LanguageCode, double Share, double RawScore)?)(prediction.LanguageCode, prediction.Score, prediction.Score))
+                    .FirstOrDefault();
 
             return best is { } top
-                ? new DetectionResult(top.LanguageCode, Math.Clamp(top.Share, 0d, 1d), script)
+                ? new DetectionResult(top.LanguageCode, Math.Clamp(top.Share, 0d, 1d), script) { RawScore = Math.Clamp(top.RawScore, 0d, 1d) }
                 : DetectionResult.Unknown(script);
         }
     }

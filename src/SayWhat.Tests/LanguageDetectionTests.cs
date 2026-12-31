@@ -6,7 +6,7 @@ namespace SayWhat.Tests;
 
 public class LanguageDetectionTests
 {
-    private sealed class StandInDetector(string? language, double confidence, bool ready = true) : ILanguageDetector
+    private sealed class StandInDetector(string? language, double confidence, bool ready = true, double? rawScore = null) : ILanguageDetector
     {
         public int Calls { get; private set; }
 
@@ -18,7 +18,7 @@ public class LanguageDetectionTests
         {
             Calls++;
             LastText = text;
-            return new DetectionResult(language, confidence, TextScript.Latin);
+            return new DetectionResult(language, confidence, TextScript.Latin) { RawScore = rawScore ?? confidence };
         }
     }
 
@@ -54,6 +54,21 @@ public class LanguageDetectionTests
     public void ShortLatinLine_NeedsMoreConfidenceForAnotherLanguage(string text, string language, double confidence, double cutoff, DetectionOutcomeKind expected)
     {
         var outcome = DetectionRunner.Run(text, "en", new StandInDetector(language, confidence), true, confidenceCutoff: cutoff);
+
+        Assert.Equal(expected, outcome.Kind);
+    }
+
+    [Theory]
+    [InlineData("hallo mein freund", "fr", "en", 0.49, DetectionOutcomeKind.Unknown)]
+    [InlineData("hallo mein freund", "fr", "en", 0.50, DetectionOutcomeKind.Detected)]
+    [InlineData("hallo mein alter freund!", "fr", "en", 0.49, DetectionOutcomeKind.Unknown)]
+    [InlineData("hallo mein alter freund!!", "fr", "en", 0.49, DetectionOutcomeKind.Detected)]
+    [InlineData("hello there friend", "en", "de", 0.49, DetectionOutcomeKind.Detected)]
+    [InlineData("hello there friend", "en", "en", 0.49, DetectionOutcomeKind.SameLanguage)]
+    [InlineData("hallo mein freund", "de", "de", 0.49, DetectionOutcomeKind.SameLanguage)]
+    public void ShortLatinGuess_OtherThanEnglishOrTheTarget_AlsoNeedsTheRawScore(string text, string language, string target, double rawScore, DetectionOutcomeKind expected)
+    {
+        var outcome = DetectionRunner.Run(text, target, new StandInDetector(language, 0.89, rawScore: rawScore), true);
 
         Assert.Equal(expected, outcome.Kind);
     }
@@ -103,6 +118,7 @@ public class LanguageDetectionTests
         Assert.NotNull(best);
         Assert.Equal("en", best.Value.LanguageCode);
         Assert.Equal(0.9 / 1.6, best.Value.Share, 6);
+        Assert.Equal(0.3, best.Value.RawScore, 6);
     }
 
     [Fact]

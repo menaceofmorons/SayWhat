@@ -95,13 +95,14 @@ public class FastTextDetectorTests(FastTextModelFixture fixture) : IClassFixture
             .Select(prediction => (LanguageCode: prediction.Label["__label__".Length..], Score: (double)prediction.Probability))
             .Where(prediction => latin.Contains(prediction.LanguageCode))
             .ToList();
-        var expected = ranked ? ShortLatinLines.Rank(remaining)!.Value : (remaining[0].LanguageCode, Share: remaining[0].Score);
+        var expected = ranked ? ShortLatinLines.Rank(remaining)!.Value : (remaining[0].LanguageCode, Share: remaining[0].Score, RawScore: remaining[0].Score);
         using var detector = new FastTextLanguageDetector(fixture.ModelPath);
 
         var result = detector.Detect(text);
 
         Assert.Equal(expected.LanguageCode, result.LanguageCode);
         Assert.Equal(expected.Share, result.Confidence, 0.0001);
+        Assert.Equal(expected.RawScore, result.RawScore, 0.0001);
     }
 
     [Fact]
