@@ -111,9 +111,12 @@ en	untagged	BYE ALL
 en	untagged	FRIENDLY FIRE
 en	untagged	WHO IS PRIMARY
 en	untagged	MY BAD
+en	untagged	i dont know
+en	untagged	FAX
 es	tagged	pero que es esto
 es	tagged	una cervesa por favore
 es	tagged	pero que haces mamon
 es	tagged	y tu porque dices eso hijo puta
 es	tagged	gracias
 de	tagged	guten morgen
+de	tagged	danke
