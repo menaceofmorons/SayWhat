@@ -58,20 +58,21 @@ public sealed class FastTextLanguageDetector : ILanguageDetector, IDisposable
                 return DetectionResult.Unknown(script);
             }
 
-            foreach (var prediction in detector.Predict(line, PredictionCount, 0f))
-            {
-                var code = prediction.Label.StartsWith(LabelPrefix, StringComparison.Ordinal)
-                    ? prediction.Label[LabelPrefix.Length..]
-                    : prediction.Label;
-                if (candidates is null || candidates.Contains(code))
-                {
-                    return new DetectionResult(code, Math.Clamp(prediction.Probability, 0d, 1d), script);
-                }
-            }
-        }
+            var remaining = detector.Predict(line, PredictionCount, 0f)
+                .Select(prediction => (LanguageCode: CodeOf(prediction.Label), Score: (double)prediction.Probability))
+                .Where(prediction => candidates is null || candidates.Contains(prediction.LanguageCode));
+            var best = script == TextScript.Latin && ShortLatinLines.Includes(line)
+                ? ShortLatinLines.Rank(remaining)
+                : remaining.Select(prediction => ((string LanguageCode, double Share)?)prediction).FirstOrDefault();
 
-        return DetectionResult.Unknown(script);
+            return best is { } top
+                ? new DetectionResult(top.LanguageCode, Math.Clamp(top.Share, 0d, 1d), script)
+                : DetectionResult.Unknown(script);
+        }
     }
+
+    private static string CodeOf(string label) =>
+        label.StartsWith(LabelPrefix, StringComparison.Ordinal) ? label[LabelPrefix.Length..] : label;
 
     public void Dispose()
     {

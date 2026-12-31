@@ -36,9 +36,87 @@ public class LanguageDetectionTests
     [Fact]
     public void AtTheCutoff_CarriesTheLanguage()
     {
-        var outcome = Run("hello there friend", new StandInDetector("de", DetectionRunner.DefaultConfidenceCutoff));
+        var outcome = Run("hello there my old friend", new StandInDetector("de", DetectionRunner.DefaultConfidenceCutoff));
 
         Assert.Equal(new DetectionOutcome(DetectionOutcomeKind.Detected, "de", 0.5), outcome);
+    }
+
+    [Theory]
+    [InlineData("hallo mein freund", "de", 0.59, 0.5, DetectionOutcomeKind.Unknown)]
+    [InlineData("hallo mein freund", "de", 0.60, 0.5, DetectionOutcomeKind.Detected)]
+    [InlineData("hallo mein alter freund!", "de", 0.59, 0.5, DetectionOutcomeKind.Unknown)]
+    [InlineData("hallo mein alter freund!!", "de", 0.5, 0.5, DetectionOutcomeKind.Detected)]
+    [InlineData("hallo mein freund 1234567890", "de", 0.59, 0.5, DetectionOutcomeKind.Unknown)]
+    [InlineData("hallo mein freund", "de", 0.65, 0.7, DetectionOutcomeKind.Unknown)]
+    [InlineData("hello there friend", "en", 0.5, 0.5, DetectionOutcomeKind.SameLanguage)]
+    [InlineData("hello there friend", "en", 0.49, 0.5, DetectionOutcomeKind.Unknown)]
+    [InlineData("привет друг", "ru", 0.5, 0.5, DetectionOutcomeKind.Detected)]
+    public void ShortLatinLine_NeedsMoreConfidenceForAnotherLanguage(string text, string language, double confidence, double cutoff, DetectionOutcomeKind expected)
+    {
+        var outcome = DetectionRunner.Run(text, "en", new StandInDetector(language, confidence), true, confidenceCutoff: cutoff);
+
+        Assert.Equal(expected, outcome.Kind);
+    }
+
+    [Theory]
+    [InlineData("WHERE ARE YOU", "where are you")]
+    [InlineData("¿DÓNDE ESTÁS?", "¿dónde estás?")]
+    [InlineData("Where ARE YOU", "Where ARE YOU")]
+    [InlineData("ГДЕ ТЫ", "ГДЕ ТЫ")]
+    public void OnlyALatinLineAllInCapitals_ReachesTheDetectorInLowerCase(string text, string detected)
+    {
+        var detector = new StandInDetector("en", 0.9);
+
+        Run(text, detector);
+
+        Assert.Equal(detected, detector.LastText);
+    }
+
+    [Theory]
+    [InlineData("sr", true)]
+    [InlineData("en", true)]
+    [InlineData("th", false)]
+    [InlineData("ja", false)]
+    [InlineData("mk", false)]
+    public void LatinCandidates_AreOnlyLanguagesWrittenInLatin(string language, bool candidate)
+    {
+        Assert.Equal(candidate, ScriptCandidates.For(TextScript.Latin)!.Contains(language));
+    }
+
+    [Theory]
+    [InlineData("en", 3)]
+    [InlineData("de", 2)]
+    [InlineData("fr", 2)]
+    [InlineData("es", 2)]
+    [InlineData("hu", 1)]
+    [InlineData("it", 1)]
+    public void ShortLatinLines_WeighLanguagesByHowCommonTheyAre(string language, double weight)
+    {
+        Assert.Equal(weight, ShortLatinLines.WeightOf(language));
+    }
+
+    [Fact]
+    public void ShortLatinLines_RankTheWeightedScoresAsSharesOfTheirTotal()
+    {
+        var best = ShortLatinLines.Rank([("hu", 0.5), ("en", 0.3), ("de", 0.1)]);
+
+        Assert.NotNull(best);
+        Assert.Equal("en", best.Value.LanguageCode);
+        Assert.Equal(0.9 / 1.6, best.Value.Share, 6);
+    }
+
+    [Fact]
+    public void ShortLatinLines_WithNoCandidateLeft_RankNothing()
+    {
+        Assert.Null(ShortLatinLines.Rank([]));
+    }
+
+    [Theory]
+    [InlineData(24, true)]
+    [InlineData(25, false)]
+    public void ShortLatinLines_AreThoseUnderTwentyFiveCharacters(int length, bool included)
+    {
+        Assert.Equal(included, ShortLatinLines.Includes(new string('a', length)));
     }
 
     [Fact]

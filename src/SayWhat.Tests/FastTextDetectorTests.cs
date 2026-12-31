@@ -1,3 +1,4 @@
+using Panlingo.LanguageIdentification.FastText;
 using SayWhat.Core.LanguageDetection;
 using SayWhat.Platform.Windows;
 
@@ -79,6 +80,38 @@ public class FastTextDetectorTests(FastTextModelFixture fixture) : IClassFixture
         var result = detector.Detect("Мы встречаемся сегодня вечером");
 
         Assert.Contains(result.LanguageCode!, ScriptCandidates.For(TextScript.Cyrillic)!);
+    }
+
+    [Theory]
+    [InlineData("test", true)]
+    [InlineData("abcdefg hijklmn opqrstuvw", false)]
+    [InlineData("una cervesa por favore amigo", false)]
+    public void OnlyShortLatinLines_AreRankedByHowCommonTheLanguageIs(string text, bool ranked)
+    {
+        using var model = new FastTextDetector();
+        model.LoadModel(fixture.ModelPath);
+        var latin = ScriptCandidates.For(TextScript.Latin)!;
+        var remaining = model.Predict(text, 500, 0f)
+            .Select(prediction => (LanguageCode: prediction.Label["__label__".Length..], Score: (double)prediction.Probability))
+            .Where(prediction => latin.Contains(prediction.LanguageCode))
+            .ToList();
+        var expected = ranked ? ShortLatinLines.Rank(remaining)!.Value : (remaining[0].LanguageCode, Share: remaining[0].Score);
+        using var detector = new FastTextLanguageDetector(fixture.ModelPath);
+
+        var result = detector.Detect(text);
+
+        Assert.Equal(expected.LanguageCode, result.LanguageCode);
+        Assert.Equal(expected.Share, result.Confidence, 0.0001);
+    }
+
+    [Fact]
+    public void Test_IsPlainEnglish()
+    {
+        using var detector = new FastTextLanguageDetector(fixture.ModelPath);
+
+        var outcome = DetectionRunner.Run("test", "en", detector, true);
+
+        Assert.Equal(DetectionOutcomeKind.SameLanguage, outcome.Kind);
     }
 
     [Fact]
