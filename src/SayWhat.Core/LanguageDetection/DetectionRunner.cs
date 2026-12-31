@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace SayWhat.Core.LanguageDetection;
 
 public enum DetectionOutcomeKind
@@ -69,7 +71,8 @@ public static class DetectionRunner
             return DetectionOutcome.Unknown;
         }
 
-        var result = detector.Detect(text);
+        var isLatin = script.Kind == ScriptCheckKind.Latin;
+        var result = detector.Detect(isLatin ? LowerCaseIfAllCapitals(text) : text);
         if (result.IsUnknown || result.Confidence < confidenceCutoff)
         {
             return DetectionOutcome.Unknown;
@@ -81,8 +84,16 @@ public static class DetectionRunner
             return DetectionOutcome.Unknown;
         }
 
-        return Classify(result.LanguageCode, result.Confidence, targetLanguage);
+        var outcome = Classify(result.LanguageCode, result.Confidence, targetLanguage);
+        var isWeakShortGuess = isLatin
+            && outcome.Kind == DetectionOutcomeKind.Detected
+            && ShortLatinLines.Includes(text)
+            && result.Confidence < ShortLatinLines.OtherLanguageFloor;
+        return isWeakShortGuess ? DetectionOutcome.Unknown : outcome;
     }
+
+    private static string LowerCaseIfAllCapitals(string text) =>
+        text.EnumerateRunes().Where(Rune.IsLetter).All(Rune.IsUpper) ? text.ToLowerInvariant() : text;
 
     private static DetectionOutcome Classify(string? languageCode, double confidence, string targetLanguage)
     {

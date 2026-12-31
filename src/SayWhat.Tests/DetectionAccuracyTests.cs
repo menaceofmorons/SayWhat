@@ -32,6 +32,52 @@ public class DetectionAccuracyTests(FastTextModelFixture fixture) : IClassFixtur
     }
 
     [Fact]
+    public void UntaggedChatLines_GetNoForeignLanguage()
+    {
+        using var detector = new FastTextLanguageDetector(fixture.ModelPath);
+        var rows = DetectionEvaluation.Evaluate(detector, DetectionEvaluation.Synthetic().Where(line => line.Category == "untagged"));
+
+        Assert.NotEmpty(rows);
+        Assert.Empty(rows.Where(row => row.With.Kind == DetectionOutcomeKind.Detected).Select(row => $"{row.Line.Text}: {row.With.LanguageCode} {row.With.Confidence:0.00}"));
+    }
+
+    [Fact]
+    public void TaggedChatLines_KeepTheirLanguage()
+    {
+        using var detector = new FastTextLanguageDetector(fixture.ModelPath);
+        var rows = DetectionEvaluation.Evaluate(detector, DetectionEvaluation.Synthetic().Where(line => line.Category == "tagged"));
+
+        Assert.NotEmpty(rows);
+        Assert.Empty(rows.Where(row => !row.IsCorrect(row.With)).Select(row => $"{row.Line.Text}: {row.With.LanguageCode ?? "unknown"} {row.With.Confidence:0.00}"));
+    }
+
+    [Fact]
+    public void EnglishInCapitals_IsReadAsTheSameLineInLowerCase()
+    {
+        using var detector = new FastTextLanguageDetector(fixture.ModelPath);
+
+        var outcome = DetectionRunner.Run("WHERE ARE YOU", DetectionEvaluation.TargetLanguage, detector, true);
+
+        Assert.Equal(DetectionOutcomeKind.SameLanguage, outcome.Kind);
+    }
+
+    [Fact]
+    public void LatinText_IsNeverGivenALanguageOfAnotherScript()
+    {
+        using var detector = new FastTextLanguageDetector(fixture.ModelPath);
+
+        foreach (var line in DetectionEvaluation.Synthetic().Concat(DetectionEvaluation.Real()))
+        {
+            if (ScriptCheck.Check(line.Text).Kind == ScriptCheckKind.Latin)
+            {
+                var code = detector.Detect(line.Text).LanguageCode;
+
+                Assert.True(code is null || ScriptCandidates.For(TextScript.Latin)?.Contains(code) == true, $"{line.Text}: {code}");
+            }
+        }
+    }
+
+    [Fact]
     public void ScriptDecidedLines_AreDecidedWithoutTheDetector()
     {
         using var detector = new FastTextLanguageDetector(fixture.ModelPath);
