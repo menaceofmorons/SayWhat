@@ -1,0 +1,13 @@
+CommonEnglishWords.txt
+
+Source: FrequencyWords by Hermit Dave, https://github.com/hermitdave/FrequencyWords (content/2018),
+built from the OpenSubtitles 2018 corpus (https://www.opensubtitles.org).
+
+Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0),
+https://creativecommons.org/licenses/by-sa/4.0/. This list is shared under the same licence.
+
+Changes made by SayWhat: the list is not the original. It holds only words, without their counts.
+It keeps the 15,000 most common words of the English list and removes those whose share of all counted
+words is more than 10 times higher in the German, French, Spanish, Italian, Portuguese, Dutch, Swedish
+or Polish list than in the English list, except the 500 most common English words and common English
+contractions written without the apostrophe.

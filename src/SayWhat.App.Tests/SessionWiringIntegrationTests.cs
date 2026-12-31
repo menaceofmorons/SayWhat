@@ -84,7 +84,7 @@ public sealed partial class SessionWiringTests
     [Fact]
     public void EveryLineState_ReachesTheViewAndTheSessionLogAlike() => StaThread.Run(() =>
     {
-        var engine = new StandInEngine { HeldText = "waiting", FailedText = "broken" };
+        var engine = new StandInEngine { HeldText = "warten", FailedText = "kaputt" };
         using var rig = new Rig(this, engine, () => new ByTextDetector());
         rig.SelectLocal();
         rig.Say("before");
@@ -92,11 +92,11 @@ public sealed partial class SessionWiringTests
         rig.Toggle();
         rig.Say("mine", speaker: "Pilot One");
         rig.Say("notice", speaker: "EVE System");
-        rig.Say("unsure");
+        rig.Say("unsicher");
         rig.Say("english");
-        rig.Say("done");
-        rig.Say("broken");
-        rig.Say("waiting");
+        rig.Say("fertig");
+        rig.Say("kaputt");
+        rig.Say("warten");
         Pump(() => rig.Shown.Length == 8 && rig.Shown[6].Contains('✕') && rig.Shown[7].Contains('…'));
 
         string[] shown = [.. rig.Shown];
@@ -105,11 +105,11 @@ public sealed partial class SessionWiringTests
                 "[10:00:01] Other > before",
                 "[10:00:02] Pilot One > mine",
                 "[10:00:03] EVE System > notice",
-                "[10:00:04] Other > ? unsure",
+                "[10:00:04] Other > ? unsicher",
                 "[10:00:05] Other > english",
-                "[10:00:06] Other > RU EN:done",
-                "[10:00:07] Other > RU ✕ broken",
-                "[10:00:08] Other > RU … waiting",
+                "[10:00:06] Other > RU EN:fertig",
+                "[10:00:07] Other > RU ✕ kaputt",
+                "[10:00:08] Other > RU … warten",
             ],
             shown);
 
@@ -118,7 +118,7 @@ public sealed partial class SessionWiringTests
         var log = Assert.Single(
             Directory.GetFiles(rig.LogFolder),
             path => !Path.GetFileName(path).Contains("Diagnostics", StringComparison.Ordinal));
-        Assert.Equal([.. shown[..7], "[10:00:08] Other > RU ✕ waiting"], File.ReadAllLines(log)[^8..]);
+        Assert.Equal([.. shown[..7], "[10:00:08] Other > RU ✕ warten"], File.ReadAllLines(log)[^8..]);
         return true;
     });
 
@@ -318,7 +318,7 @@ public sealed partial class SessionWiringTests
 
         public DetectionResult Detect(string text) => text switch
         {
-            "unsure" => DetectionResult.Unknown(TextScript.Latin),
+            "unsicher" => DetectionResult.Unknown(TextScript.Latin),
             "english" => new("en", 0.99, TextScript.Latin),
             _ => new("ru", 0.99, TextScript.Latin),
         };

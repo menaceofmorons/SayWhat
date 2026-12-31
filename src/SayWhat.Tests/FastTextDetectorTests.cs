@@ -91,7 +91,7 @@ public class FastTextDetectorTests(FastTextModelFixture fixture) : IClassFixture
         using var model = new FastTextDetector();
         model.LoadModel(fixture.ModelPath);
         var latin = ScriptCandidates.For(TextScript.Latin)!;
-        var remaining = model.Predict(text, 500, 0f)
+        var remaining = model.Predict(text + "\n", 500, 0f)
             .Select(prediction => (LanguageCode: prediction.Label["__label__".Length..], Score: (double)prediction.Probability))
             .Where(prediction => latin.Contains(prediction.LanguageCode))
             .ToList();

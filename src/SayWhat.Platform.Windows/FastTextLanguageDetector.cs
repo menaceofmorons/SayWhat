@@ -7,6 +7,7 @@ public sealed class FastTextLanguageDetector : ILanguageDetector, IDisposable
 {
     private const string LabelPrefix = "__label__";
     private const int PredictionCount = 200;
+    private const string EndOfLine = "\n";
 
     private readonly object gate = new();
     private FastTextDetector? detector;
@@ -58,7 +59,7 @@ public sealed class FastTextLanguageDetector : ILanguageDetector, IDisposable
                 return DetectionResult.Unknown(script);
             }
 
-            var remaining = detector.Predict(line, PredictionCount, 0f)
+            var remaining = detector.Predict(line + EndOfLine, PredictionCount, 0f)
                 .Select(prediction => (LanguageCode: CodeOf(prediction.Label), Score: (double)prediction.Probability))
                 .Where(prediction => candidates is null || candidates.Contains(prediction.LanguageCode));
             var best = script == TextScript.Latin && ShortLatinLines.Includes(line)

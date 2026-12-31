@@ -71,6 +71,11 @@ public static class DetectionRunner
             return DetectionOutcome.Unknown;
         }
 
+        if (CommonEnglish.IsWholeLine(text))
+        {
+            return Classify(CommonEnglish.LanguageCode, 1, targetLanguage);
+        }
+
         var isLatin = script.Kind == ScriptCheckKind.Latin;
         var result = detector.Detect(isLatin ? LowerCaseIfAllCapitals(text) : text);
         if (result.IsUnknown || result.Confidence < confidenceCutoff)

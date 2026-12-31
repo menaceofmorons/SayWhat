@@ -28,7 +28,7 @@ public class LanguageDetectionTests
     [Fact]
     public void BelowTheCutoff_IsUnknown()
     {
-        var outcome = Run("hello there friend", new StandInDetector("de", 0.49));
+        var outcome = Run("hallo mein freund", new StandInDetector("de", 0.49));
 
         Assert.Equal(DetectionOutcomeKind.Unknown, outcome.Kind);
     }
@@ -36,7 +36,7 @@ public class LanguageDetectionTests
     [Fact]
     public void AtTheCutoff_CarriesTheLanguage()
     {
-        var outcome = Run("hello there my old friend", new StandInDetector("de", DetectionRunner.DefaultConfidenceCutoff));
+        var outcome = Run("hallo mein alter freund!!", new StandInDetector("de", DetectionRunner.DefaultConfidenceCutoff));
 
         Assert.Equal(new DetectionOutcome(DetectionOutcomeKind.Detected, "de", 0.5), outcome);
     }
@@ -48,8 +48,8 @@ public class LanguageDetectionTests
     [InlineData("hallo mein alter freund!!", "de", 0.5, 0.5, DetectionOutcomeKind.Detected)]
     [InlineData("hallo mein freund 1234567890", "de", 0.59, 0.5, DetectionOutcomeKind.Unknown)]
     [InlineData("hallo mein freund", "de", 0.65, 0.7, DetectionOutcomeKind.Unknown)]
-    [InlineData("hello there friend", "en", 0.5, 0.5, DetectionOutcomeKind.SameLanguage)]
-    [InlineData("hello there friend", "en", 0.49, 0.5, DetectionOutcomeKind.Unknown)]
+    [InlineData("hallo mein freund", "en", 0.5, 0.5, DetectionOutcomeKind.SameLanguage)]
+    [InlineData("hallo mein freund", "en", 0.49, 0.5, DetectionOutcomeKind.Unknown)]
     [InlineData("привет друг", "ru", 0.5, 0.5, DetectionOutcomeKind.Detected)]
     public void ShortLatinLine_NeedsMoreConfidenceForAnotherLanguage(string text, string language, double confidence, double cutoff, DetectionOutcomeKind expected)
     {
@@ -63,8 +63,8 @@ public class LanguageDetectionTests
     [InlineData("hallo mein freund", "fr", "en", 0.50, DetectionOutcomeKind.Detected)]
     [InlineData("hallo mein alter freund!", "fr", "en", 0.49, DetectionOutcomeKind.Unknown)]
     [InlineData("hallo mein alter freund!!", "fr", "en", 0.49, DetectionOutcomeKind.Detected)]
-    [InlineData("hello there friend", "en", "de", 0.49, DetectionOutcomeKind.Detected)]
-    [InlineData("hello there friend", "en", "en", 0.49, DetectionOutcomeKind.SameLanguage)]
+    [InlineData("hallo mein freund", "en", "de", 0.49, DetectionOutcomeKind.Detected)]
+    [InlineData("hallo mein freund", "en", "en", 0.49, DetectionOutcomeKind.SameLanguage)]
     [InlineData("hallo mein freund", "de", "de", 0.49, DetectionOutcomeKind.SameLanguage)]
     public void ShortLatinGuess_OtherThanEnglishOrTheTarget_AlsoNeedsTheRawScore(string text, string language, string target, double rawScore, DetectionOutcomeKind expected)
     {
@@ -74,9 +74,9 @@ public class LanguageDetectionTests
     }
 
     [Theory]
-    [InlineData("WHERE ARE YOU", "where are you")]
+    [InlineData("WO BIST DU", "wo bist du")]
     [InlineData("¿DÓNDE ESTÁS?", "¿dónde estás?")]
-    [InlineData("Where ARE YOU", "Where ARE YOU")]
+    [InlineData("Wo BIST DU", "Wo BIST DU")]
     [InlineData("ГДЕ ТЫ", "ГДЕ ТЫ")]
     public void OnlyALatinLineAllInCapitals_ReachesTheDetectorInLowerCase(string text, string detected)
     {
@@ -138,7 +138,7 @@ public class LanguageDetectionTests
     [Fact]
     public void TargetLanguage_IsSameLanguagePassThrough()
     {
-        var outcome = Run("hello there friend", new StandInDetector("en", 0.9));
+        var outcome = Run("hallo mein freund", new StandInDetector("en", 0.9));
 
         Assert.Equal(DetectionOutcomeKind.SameLanguage, outcome.Kind);
     }
