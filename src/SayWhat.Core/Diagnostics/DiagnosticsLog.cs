@@ -9,6 +9,7 @@ public sealed partial class DiagnosticsLog
     public const string Redaction = "[redacted]";
     public const int MaximumEntries = 5000;
 
+    private const string ProfileVariable = "%USERPROFILE%";
     private const int KeyLength = 20;
     private const string FilePrefix = "SayWhat_Diagnostics_";
     private const string FileExtension = ".txt";
@@ -16,6 +17,8 @@ public sealed partial class DiagnosticsLog
     private const string FileTimeFormat = "yyyyMMdd_HHmmss";
     private const string EntryTimeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
     private static readonly TimeSpan CollapseWindow = TimeSpan.FromMinutes(1);
+    private static readonly Regex? ProfilePath =
+        ProfilePattern(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
     // TUNE: groups a burst of entries into one rewrite without a visible delay in the file.
     private static readonly TimeSpan WriteDelay = TimeSpan.FromMilliseconds(500);
@@ -122,9 +125,24 @@ public sealed partial class DiagnosticsLog
     private static string Suffix(string? cause) =>
         string.IsNullOrWhiteSpace(cause) ? string.Empty : $": {FreeText(cause)}";
 
-    private static string FreeText(string text) => KeyInText().Replace(text, Redact);
+    private static string FreeText(string text) => KeyInText().Replace(HideProfile(text), Redact);
 
-    private static string Name(string name) => KeyInName().Replace(name, Redact);
+    private static string Name(string name) => KeyInName().Replace(HideProfile(name), Redact);
+
+    private static string HideProfile(string text) => ProfilePath?.Replace(text, ProfileVariable) ?? text;
+
+    private static Regex? ProfilePattern(string profile)
+    {
+        var folder = profile.TrimEnd('\\', '/');
+        if (folder.Length == 0)
+        {
+            return null;
+        }
+
+        var path = string.Join(@"[\\/]+", folder.Split('\\', '/').Select(Regex.Escape));
+        const string LongerName = @"[\p{L}\p{M}\p{N}_\-~$&#@]|\.+[\p{L}\p{N}_]| +[^\\/:""'<>|*?\r\n]*[\\/]";
+        return new Regex($"{path}(?!{LongerName})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
 
     private static string Redact(Match match) =>
         match.Length >= KeyLength && match.Value.Any(char.IsLetter) && match.Value.Any(char.IsDigit)
