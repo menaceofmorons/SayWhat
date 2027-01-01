@@ -107,7 +107,6 @@ public sealed class DiagnosticsProfilePathTests : IDisposable
     [InlineData("_old\\a.txt")]
     [InlineData("-admin\\a.txt")]
     [InlineData(".DOMAIN\\a.txt")]
-    [InlineData(" Smith\\a.txt")]
     public void AnotherFolderStartingWithTheSameTextIsUnchanged(string rest)
     {
         var path = Profile + rest;
@@ -115,6 +114,17 @@ public sealed class DiagnosticsProfilePathTests : IDisposable
         _log.RecordError("Downloader", "IOException", path);
 
         AssertEntry($"Downloader: IOException: {path}");
+    }
+
+    [Theory]
+    [InlineData("move ", " to \\\\nas\\share failed")]
+    [InlineData("", " is read-only, see /docs")]
+    [InlineData("", " Smith\\a.txt")]
+    public void ASpaceEndsTheProfileFolder(string before, string after)
+    {
+        _log.RecordError("Downloader", "IOException", $"{before}{Profile}{after}");
+
+        AssertEntry($"Downloader: IOException: {before}{Variable}{after}");
     }
 
     [Fact]
