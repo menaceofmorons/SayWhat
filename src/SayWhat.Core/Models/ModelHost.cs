@@ -63,13 +63,17 @@ public sealed class ModelHost : IDisposable
         }
     }
 
-    public void Register(string key, long estimatedBytes, Func<CancellationToken, Task<LoadedModel>> loader)
+    public void Register(
+        string key,
+        long estimatedBytes,
+        Func<CancellationToken, Task<LoadedModel>> loader,
+        long unmeasuredBytes = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(loader);
         lock (gate)
         {
-            registrations[key] = new Registration(estimatedBytes, loader);
+            registrations[key] = new Registration(estimatedBytes, unmeasuredBytes, loader);
         }
     }
 
@@ -225,9 +229,11 @@ public sealed class ModelHost : IDisposable
             throw new KeyNotFoundException($"No model registered for '{key}'.");
         }
 
-        var expectedBytes = Math.Max(registration.EstimatedBytes, measuredBytes.GetValueOrDefault(key));
+        var measured = measuredBytes.TryGetValue(key, out var previousBytes);
+        var leastBytes = Math.Max(registration.EstimatedBytes, previousBytes);
+        var expectedBytes = measured ? leastBytes : Math.Max(leastBytes, registration.UnmeasuredBytes);
         EvictLeastRecentlyUsed(expectedBytes, toUnload);
-        var entry = new Entry(key, expectedBytes, clock.GetUtcNow()) { Pins = 1 };
+        var entry = new Entry(key, expectedBytes, leastBytes, clock.GetUtcNow()) { Pins = 1 };
         entries[key] = entry;
         entry.Loading = Task.Run(() => LoadAsync(entry, registration, evictionsDone));
         return entry;
@@ -238,7 +244,7 @@ public sealed class ModelHost : IDisposable
     private void EvictLeastRecentlyUsed(long incomingBytes, List<Entry> toUnload)
     {
         var candidates = entries.Values
-            .Where(entry => entry.Pins == 0 && entry.Loading.IsCompletedSuccessfully)
+            .Where(entry => entry.Pins == 0 && entry.Loaded)
             .OrderBy(entry => entry.LastUsed)
             .ToList();
         var total = TotalBytes();
@@ -261,12 +267,13 @@ public sealed class ModelHost : IDisposable
         await loadGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            Start(entry);
             var before = memoryInUse();
             var model = await registration.Loader(CancellationToken.None).ConfigureAwait(false);
-            CountLoaded(entry, memoryInUse() - before, registration.EstimatedBytes);
+            CountLoaded(entry, model, memoryInUse() - before, registration.EstimatedBytes);
             return model;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (!entry.Dropped)
         {
             lock (gate)
             {
@@ -285,21 +292,40 @@ public sealed class ModelHost : IDisposable
         }
     }
 
+    private void Start(Entry entry)
+    {
+        lock (gate)
+        {
+            if (entry.Dropped)
+            {
+                throw new OperationCanceledException();
+            }
+
+            entry.Started = true;
+        }
+    }
+
     private bool IsCurrent(Entry entry) =>
         entries.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry);
 
-    private void CountLoaded(Entry entry, long growthBytes, long estimatedBytes)
+    private void CountLoaded(Entry entry, LoadedModel model, long growthBytes, long estimatedBytes)
     {
         var mostBytes = estimatedBytes > 0 ? estimatedBytes * MostGrowthPerEstimatedByte : long.MaxValue;
         var toUnload = new List<Entry>();
         lock (gate)
         {
-            entry.Bytes = Math.Max(entry.Bytes, Math.Min(growthBytes, mostBytes));
+            entry.Bytes = Math.Max(entry.LeastBytes, Math.Min(growthBytes, mostBytes));
             measuredBytes[entry.Key] = entry.Bytes;
+            entry.Loaded = true;
             if (IsCurrent(entry))
             {
                 EvictLeastRecentlyUsed(0, toUnload);
             }
+        }
+
+        if (toUnload.Remove(entry))
+        {
+            DisposeSession(entry.Key, Task.FromResult(model));
         }
 
         DisposeAll(toUnload);
@@ -318,6 +344,15 @@ public sealed class ModelHost : IDisposable
         {
             entry.Pins--;
             entry.LastUsed = clock.GetUtcNow();
+            if (entry.Pins == 0 && !entry.Started)
+            {
+                entry.Dropped = true;
+                if (IsCurrent(entry))
+                {
+                    entries.Remove(entry.Key);
+                }
+            }
+
             orphaned = disposed && entry.Pins == 0;
         }
 
@@ -361,15 +396,23 @@ public sealed class ModelHost : IDisposable
         }
     }
 
-    private sealed record Registration(long EstimatedBytes, Func<CancellationToken, Task<LoadedModel>> Loader);
+    private sealed record Registration(long EstimatedBytes, long UnmeasuredBytes, Func<CancellationToken, Task<LoadedModel>> Loader);
 
-    internal sealed class Entry(string key, long bytes, DateTimeOffset lastUsed)
+    internal sealed class Entry(string key, long bytes, long leastBytes, DateTimeOffset lastUsed)
     {
         public string Key { get; } = key;
 
         public long Bytes { get; set; } = bytes;
 
+        public long LeastBytes { get; } = leastBytes;
+
         public DateTimeOffset LastUsed { get; set; } = lastUsed;
+
+        public bool Started { get; set; }
+
+        public bool Dropped { get; set; }
+
+        public bool Loaded { get; set; }
 
         public int Pins { get; set; }
 

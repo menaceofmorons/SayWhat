@@ -19,6 +19,9 @@ public sealed partial class LiteEngine : IEngine
     private const string Pivot = "en";
     private const string Component = "Lite";
 
+    // TUNE: Lite pairs load at about 3 times their file size (305-370 MB from 105-112 MB of files).
+    private const int UnmeasuredBytesPerFileByte = 3;
+
     public static IReadOnlyList<string> RequiredFiles { get; } =
         [SourceTokeniserFile, TargetTokeniserFile, VocabularyFile, EncoderFile, DecoderFile];
 
@@ -116,13 +119,15 @@ public sealed partial class LiteEngine : IEngine
             var modelHost = CurrentHost();
             foreach (var leg in route)
             {
-                var path = folder.PathFor(leg.Pair);
-                modelHost.Register(KeyFor(leg.Pair), SizeOnDisk(path), _ => Task.FromResult(new LoadedModel(LoadAndWarmUp(leg.Pair))));
+                var fileBytes = SizeOnDisk(folder.PathFor(leg.Pair));
+                modelHost.Register(
+                    KeyFor(leg.Pair),
+                    fileBytes,
+                    _ => Task.FromResult(new LoadedModel(LoadAndWarmUp(leg.Pair))),
+                    fileBytes * UnmeasuredBytesPerFileByte);
             }
 
-            return await Task.Run(() => TranslateOnRoute(modelHost, route, protectedText, releasesAtStart, token), CancellationToken.None)
-                .WaitAsync(token)
-                .ConfigureAwait(false);
+            return await TranslateOnRoute(modelHost, route, protectedText, releasesAtStart, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
@@ -169,19 +174,39 @@ public sealed partial class LiteEngine : IEngine
         int releasesAtStart,
         CancellationToken cancellation)
     {
-        ModelChain? chain = null;
+        ModelChain chain;
         try
         {
-            try
+            var keys = route.Select(leg => KeyFor(leg.Pair)).ToArray();
+            chain = await Task.Run(() => modelHost.AcquireChainAsync(keys, cancellation), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            UnloadIfReleased(modelHost, releasesAtStart);
+            if (exception is OperationCanceledException)
             {
-                chain = await modelHost.AcquireChainAsync(route.Select(leg => KeyFor(leg.Pair)).ToArray(), cancellation)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
+                throw;
             }
 
+            return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
+        }
+
+        return await Task.Run(() => TranslateOnChain(modelHost, chain, route, text, releasesAtStart, cancellation), CancellationToken.None)
+            .WaitAsync(cancellation)
+            .ConfigureAwait(false);
+    }
+
+    private TranslationResult TranslateOnChain(
+        ModelHost modelHost,
+        ModelChain chain,
+        IReadOnlyList<Leg> route,
+        string text,
+        int releasesAtStart,
+        CancellationToken cancellation)
+    {
+        try
+        {
             MarkUsed(route);
             var current = text;
             foreach (var lease in chain.Leases)
@@ -199,11 +224,16 @@ public sealed partial class LiteEngine : IEngine
         }
         finally
         {
-            chain?.Dispose();
-            if (releasesAtStart != Volatile.Read(ref releases))
-            {
-                modelHost.UnloadAll();
-            }
+            chain.Dispose();
+            UnloadIfReleased(modelHost, releasesAtStart);
+        }
+    }
+
+    private void UnloadIfReleased(ModelHost modelHost, int releasesAtStart)
+    {
+        if (releasesAtStart != Volatile.Read(ref releases))
+        {
+            modelHost.UnloadAll();
         }
     }
 

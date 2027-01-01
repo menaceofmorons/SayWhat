@@ -499,6 +499,104 @@ public class ModelHostTests
         await TemporaryDirectory.DeleteAsync(folder);
     }
 
+    [Fact]
+    public async Task Queued_loads_whose_requests_expire_are_dropped()
+    {
+        using var f = new Fixture(500);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Register("running", 100, gate);
+        using var expiry = new CancellationTokenSource();
+        var running = f.Host.AcquireAsync("running", expiry.Token);
+        await Eventually(() => f.LoadCounts.ContainsKey("running"));
+
+        var queued = new List<Task<ModelLease>>();
+        foreach (var key in new[] { "b", "c", "d" })
+        {
+            f.Register(key, 100);
+            queued.Add(f.Host.AcquireAsync(key, expiry.Token));
+        }
+
+        await expiry.CancelAsync();
+        foreach (var waiting in queued.Prepend(running))
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+
+        Assert.Equal(["running"], f.Host.LoadedKeys);
+        Assert.Equal(100 * Mb, f.Host.LoadedBytes);
+        gate.SetResult();
+        await f.Host.RunBetweenLoadsAsync(() => { }, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["running"], f.LoadCounts.Keys);
+    }
+
+    [Fact]
+    public async Task A_queued_load_another_request_still_waits_for_is_kept()
+    {
+        using var f = new Fixture(500);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Register("running", 100, gate);
+        f.Register("b", 100);
+        var running = f.Host.AcquireAsync("running", CancellationToken.None);
+        await Eventually(() => f.LoadCounts.ContainsKey("running"));
+        using var expiry = new CancellationTokenSource();
+        var expiring = f.Host.AcquireAsync("b", expiry.Token);
+        var waiting = f.Host.AcquireAsync("b", CancellationToken.None);
+
+        await expiry.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => expiring);
+        gate.SetResult();
+        using var first = await running;
+        using var second = await waiting;
+
+        Assert.Equal(1, f.LoadCounts["b"]);
+        Assert.Contains("b", f.Host.LoadedKeys);
+    }
+
+    [Fact]
+    public async Task A_load_nobody_waits_for_is_evicted_when_it_finishes_over_the_ceiling()
+    {
+        using var f = new Fixture(150);
+        var abandonedGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wantedGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Register("abandoned", 100, abandonedGate);
+        f.Register("wanted", 100, wantedGate);
+        using var expiry = new CancellationTokenSource();
+        var abandoned = f.Host.AcquireAsync("abandoned", expiry.Token);
+        await Eventually(() => f.LoadCounts.ContainsKey("abandoned"));
+        await expiry.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned);
+        var wanted = f.Host.AcquireAsync("wanted", CancellationToken.None);
+
+        abandonedGate.SetResult();
+        await Eventually(() => f.LoadCounts.ContainsKey("wanted"));
+
+        Assert.True(f.Sessions["abandoned"].Disposed);
+        Assert.Equal(["wanted"], f.Host.LoadedKeys);
+        wantedGate.SetResult();
+        (await wanted).Dispose();
+    }
+
+    [Fact]
+    public async Task A_measured_model_keeps_its_measured_size_over_the_unmeasured_estimate()
+    {
+        using var f = new Fixture(500);
+        f.Host.Register("a", 100 * Mb, _ => Task.FromResult(new LoadedModel(new object())), 300 * Mb);
+        var pending = f.Host.AcquireAsync("a", CancellationToken.None);
+        (await pending).Dispose();
+        Assert.Equal(100 * Mb, f.Host.LoadedBytes);
+        f.Host.UnloadAll();
+
+        var gate = new TaskCompletionSource<LoadedModel>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Host.Register("a", 100 * Mb, _ => gate.Task, 300 * Mb);
+        var again = f.Host.AcquireAsync("a", CancellationToken.None);
+
+        Assert.Equal(100 * Mb, f.Host.LoadedBytes);
+        gate.SetResult(new LoadedModel(new object()));
+        (await again).Dispose();
+    }
+
     private sealed class ThrowingSession : IDisposable
     {
         public void Dispose() => throw new InvalidOperationException("dispose failed");

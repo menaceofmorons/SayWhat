@@ -165,6 +165,93 @@ public sealed partial class LiteEngineTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_pair_not_yet_measured_makes_room_for_about_three_times_its_file_size()
+    {
+        foreach (var pair in new[] { "de-en", "fr-en", "es-en" })
+        {
+            Install(root, pair);
+            File.WriteAllBytes(Path.Combine(root, "lite", pair, LiteEngine.EncoderFile), new byte[96]);
+        }
+
+        var memory = 1000L;
+        var disposed = new List<string>();
+        var disposedBeforeThirdLoad = new List<string>();
+        using var host = new ModelHost(TimeSpan.FromMinutes(10), 700, TimeProvider.System, memoryInUse: () => memory);
+        var engine = new LiteEngine(
+            folder,
+            catalogue,
+            () => host,
+            path =>
+            {
+                if (Path.GetFileName(path) == "es-en")
+                {
+                    disposedBeforeThirdLoad.AddRange(disposed);
+                }
+
+                memory += 300;
+                return new FakeTranslator(Path.GetFileName(path), null, null, pair =>
+                {
+                    disposed.Add(pair);
+                    memory -= 300;
+                });
+            },
+            TimeSpan.FromSeconds(30));
+
+        foreach (var source in new[] { "de", "fr", "es" })
+        {
+            Assert.True((await engine.Translate("hallo", source, "en", TestContext.Current.CancellationToken)).IsSuccess);
+        }
+
+        Assert.Equal(["de-en"], disposedBeforeThirdLoad);
+        Assert.Equal(600, host.LoadedBytes);
+    }
+
+    [Fact]
+    public async Task A_request_that_gives_up_returns_only_after_releasing_its_queued_load()
+    {
+        Install(root, "de-en");
+        using var clock = new HeldClock();
+        using var host = new ModelHost(TimeSpan.FromMinutes(10), 500L * 1024 * 1024, clock);
+        var engine = new LiteEngine(
+            folder,
+            catalogue,
+            () => host,
+            path => new FakeTranslator(Path.GetFileName(path), null, null, null),
+            TimeSpan.FromSeconds(60));
+        using var cancel = new CancellationTokenSource();
+
+        var translation = engine.Translate("hi", "de", "en", cancel.Token);
+        Assert.True(clock.Reached.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        await cancel.CancelAsync();
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        var returnedWhileClaiming = translation.IsCompleted;
+        clock.Resume.Set();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => translation);
+        Assert.False(returnedWhileClaiming);
+    }
+
+    private sealed class HeldClock : TimeProvider, IDisposable
+    {
+        public ManualResetEventSlim Reached { get; } = new();
+
+        public ManualResetEventSlim Resume { get; } = new();
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Reached.Set();
+            Resume.Wait(TimeSpan.FromSeconds(60));
+            return base.GetUtcNow();
+        }
+
+        public void Dispose()
+        {
+            Reached.Dispose();
+            Resume.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Each_model_load_runs_one_warm_up_line_before_any_real_line()
     {
         Install(root, "de-en");
