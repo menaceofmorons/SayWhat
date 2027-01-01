@@ -140,7 +140,7 @@ public sealed partial class DiagnosticsLog
         }
 
         var path = string.Join(@"[\\/]+", folder.Split('\\', '/').Select(Regex.Escape));
-        const string LongerName = @"[\p{L}\p{M}\p{N}_\-~$&#@]|\.+[\p{L}\p{N}_]| +[^\\/:""'<>|*?\r\n]*[\\/]";
+        const string LongerName = @"[\p{L}\p{M}\p{N}_\-~$&#@]|\.+[\p{L}\p{N}_]";
         return new Regex($"{path}(?!{LongerName})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
