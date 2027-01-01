@@ -34,8 +34,8 @@ metadata:
 ### Conventions
 - xUnit v3 test projects declare `<Using Include="Xunit" />`; no `xunit3` template is installed, so create test projects by hand. (WS-1.1)
 - New code goes into the existing layer projects; UI text goes in `src/SayWhat.App/Resources/Strings.resx`. (WS-1.1, WS-2.1)
-- xUnit v3 console output under Microsoft.Testing.Platform is not shown by `dotnet test`; write measurement output to a file named by an env var. (WS-1.5)
-- The xUnit v3 test project is an exe: `SayWhat.Tests.exe -method {Class}.{Method}` runs one test in its own process, for measurements other tests' allocation would disturb. (WS-1.Integration)
+- xUnit v3 console output under Microsoft.Testing.Platform is not shown by `dotnet test`; write measurement output to a file named by an env var. The test project is an exe: `SayWhat.Tests.exe -method {Class}.{Method}` runs one test in its own process, for measurements other tests' allocation would disturb. (WS-1.5, WS-1.Integration)
+- `DiagnosticsLog` is the only path to the diagnostics file: privacy filtering of entries belongs there, not in its callers. (WS-2.Integration)
 - xUnit v3 conditional skips need `Skip` (message) together with `SkipUnless` and `SkipType`. (WS-1.2)
 - In xUnit v3 tests, pass `TestContext.Current.CancellationToken` to every call that takes a token (xUnit1051); the solution builds with 0 warnings, so keep it there. (WS-2.1)
 
