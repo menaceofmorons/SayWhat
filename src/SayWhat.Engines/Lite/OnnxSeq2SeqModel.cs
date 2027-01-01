@@ -28,8 +28,8 @@ public sealed class OnnxSeq2SeqModel : ISeq2SeqModel, IDisposable
         InferenceSession? loadedDecoder = null;
         try
         {
-            loadedEncoder = new InferenceSession(encoderPath, options);
-            loadedDecoder = new InferenceSession(decoderPath, options);
+            loadedEncoder = OnnxSessions.Create(encoderPath, options);
+            loadedDecoder = OnnxSessions.Create(decoderPath, options);
             cacheLayout = BuildCacheLayout(loadedDecoder);
         }
         catch
