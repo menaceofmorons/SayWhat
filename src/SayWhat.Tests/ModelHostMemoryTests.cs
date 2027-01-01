@@ -12,7 +12,7 @@ public class ModelHostMemoryTests
     public async Task The_default_measurement_counts_private_memory_growth()
     {
         using var host = new ModelHost(TimeSpan.FromMinutes(10), 4096 * Mb, TimeProvider.System);
-        host.Register("a", 0, _ => Task.FromResult(new LoadedModel(new NativeBlock(256 * Mb))));
+        host.Register("a", 0, 0, _ => Task.FromResult(new LoadedModel(new NativeBlock(256 * Mb))));
 
         using var lease = await host.AcquireAsync("a", CancellationToken.None);
 

@@ -8,13 +8,14 @@ public sealed class ModelHost : IDisposable
     private const string Component = "Model Host";
 
     // TUNE: above the largest loaded-to-file ratio of Lite pairs (250-490 MB from 100-127 MB of files), so only other allocations are cut.
-    private const int MostGrowthPerEstimatedByte = 6;
+    private const int MostGrowthPerFileByte = 6;
 
     private static readonly TimeSpan SweepPeriod = TimeSpan.FromMinutes(1);
 
     private readonly Dictionary<string, Registration> registrations = new();
     private readonly Dictionary<string, Entry> entries = new();
     private readonly Dictionary<string, long> measuredBytes = new();
+    private readonly List<Task> evictions = new();
     private readonly SemaphoreSlim loadGate = new(1, 1);
     private readonly object gate = new();
     private readonly TimeProvider clock;
@@ -65,15 +66,15 @@ public sealed class ModelHost : IDisposable
 
     public void Register(
         string key,
-        long estimatedBytes,
-        Func<CancellationToken, Task<LoadedModel>> loader,
-        long unmeasuredBytes = 0)
+        long fileBytes,
+        long expectedBytes,
+        Func<CancellationToken, Task<LoadedModel>> loader)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(loader);
         lock (gate)
         {
-            registrations[key] = new Registration(estimatedBytes, unmeasuredBytes, loader);
+            registrations[key] = new Registration(fileBytes, expectedBytes, loader);
         }
     }
 
@@ -96,7 +97,6 @@ public sealed class ModelHost : IDisposable
         ArgumentNullException.ThrowIfNull(keys);
         var pinned = new Entry?[keys.Count];
         var toUnload = new List<Entry>();
-        var evictionsDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             try
@@ -111,14 +111,13 @@ public sealed class ModelHost : IDisposable
 
                     for (var index = 0; index < keys.Count; index++)
                     {
-                        pinned[index] ??= Pin(keys[index], toUnload, evictionsDone.Task);
+                        pinned[index] ??= Pin(keys[index], toUnload);
                     }
                 }
             }
             finally
             {
                 DisposeAll(toUnload);
-                evictionsDone.SetResult();
             }
 
             var leases = new List<ModelLease>();
@@ -217,7 +216,7 @@ public sealed class ModelHost : IDisposable
         return entry;
     }
 
-    private Entry Pin(string key, List<Entry> toUnload, Task evictionsDone)
+    private Entry Pin(string key, List<Entry> toUnload)
     {
         if (entries.TryGetValue(key, out var existing))
         {
@@ -230,12 +229,12 @@ public sealed class ModelHost : IDisposable
         }
 
         var measured = measuredBytes.TryGetValue(key, out var previousBytes);
-        var leastBytes = Math.Max(registration.EstimatedBytes, previousBytes);
-        var expectedBytes = measured ? leastBytes : Math.Max(leastBytes, registration.UnmeasuredBytes);
-        EvictLeastRecentlyUsed(expectedBytes, toUnload);
-        var entry = new Entry(key, expectedBytes, leastBytes, clock.GetUtcNow()) { Pins = 1 };
+        var leastBytes = Math.Max(registration.FileBytes, previousBytes);
+        var incomingBytes = measured ? leastBytes : Math.Max(leastBytes, registration.ExpectedBytes);
+        EvictLeastRecentlyUsed(incomingBytes, toUnload);
+        var entry = new Entry(key, incomingBytes, leastBytes, clock.GetUtcNow()) { Pins = 1 };
         entries[key] = entry;
-        entry.Loading = Task.Run(() => LoadAsync(entry, registration, evictionsDone));
+        entry.Loading = Task.Run(() => LoadAsync(entry, registration));
         return entry;
     }
 
@@ -257,20 +256,30 @@ public sealed class ModelHost : IDisposable
 
             entries.Remove(candidate.Key);
             toUnload.Add(candidate);
+            evictions.Add(candidate.Freed.Task);
             total -= candidate.Bytes;
         }
     }
 
-    private async Task<LoadedModel> LoadAsync(Entry entry, Registration registration, Task evictionsDone)
+    private Task EvictedModelsFreed()
     {
-        await evictionsDone.ConfigureAwait(false);
+        lock (gate)
+        {
+            evictions.RemoveAll(eviction => eviction.IsCompleted);
+            return Task.WhenAll(evictions);
+        }
+    }
+
+    private async Task<LoadedModel> LoadAsync(Entry entry, Registration registration)
+    {
         await loadGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            await EvictedModelsFreed().ConfigureAwait(false);
             Start(entry);
             var before = memoryInUse();
             var model = await registration.Loader(CancellationToken.None).ConfigureAwait(false);
-            CountLoaded(entry, model, memoryInUse() - before, registration.EstimatedBytes);
+            CountLoaded(entry, model, memoryInUse() - before, registration.FileBytes);
             return model;
         }
         catch (Exception exception) when (!entry.Dropped)
@@ -308,9 +317,9 @@ public sealed class ModelHost : IDisposable
     private bool IsCurrent(Entry entry) =>
         entries.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry);
 
-    private void CountLoaded(Entry entry, LoadedModel model, long growthBytes, long estimatedBytes)
+    private void CountLoaded(Entry entry, LoadedModel model, long growthBytes, long fileBytes)
     {
-        var mostBytes = estimatedBytes > 0 ? estimatedBytes * MostGrowthPerEstimatedByte : long.MaxValue;
+        var mostBytes = fileBytes > 0 ? fileBytes * MostGrowthPerFileByte : long.MaxValue;
         var toUnload = new List<Entry>();
         lock (gate)
         {
@@ -325,7 +334,7 @@ public sealed class ModelHost : IDisposable
 
         if (toUnload.Remove(entry))
         {
-            DisposeSession(entry.Key, Task.FromResult(model));
+            DisposeSession(entry, Task.FromResult(model));
         }
 
         DisposeAll(toUnload);
@@ -368,20 +377,20 @@ public sealed class ModelHost : IDisposable
         {
             if (entry.Loading.IsCompleted)
             {
-                DisposeSession(entry.Key, entry.Loading);
+                DisposeSession(entry, entry.Loading);
             }
             else
             {
                 entry.Loading.ContinueWith(
-                    loading => DisposeSession(entry.Key, loading),
+                    loading => DisposeSession(entry, loading),
                     CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnRanToCompletion,
+                    TaskContinuationOptions.None,
                     TaskScheduler.Default);
             }
         }
     }
 
-    private void DisposeSession(string key, Task<LoadedModel> loading)
+    private void DisposeSession(Entry entry, Task<LoadedModel> loading)
     {
         try
         {
@@ -392,11 +401,15 @@ public sealed class ModelHost : IDisposable
         }
         catch (Exception exception)
         {
-            diagnostics?.RecordError(Component, exception.GetType().Name, $"{key}: dispose");
+            diagnostics?.RecordError(Component, exception.GetType().Name, $"{entry.Key}: dispose");
+        }
+        finally
+        {
+            entry.Freed.TrySetResult();
         }
     }
 
-    private sealed record Registration(long EstimatedBytes, long UnmeasuredBytes, Func<CancellationToken, Task<LoadedModel>> Loader);
+    private sealed record Registration(long FileBytes, long ExpectedBytes, Func<CancellationToken, Task<LoadedModel>> Loader);
 
     internal sealed class Entry(string key, long bytes, long leastBytes, DateTimeOffset lastUsed)
     {
@@ -417,6 +430,8 @@ public sealed class ModelHost : IDisposable
         public int Pins { get; set; }
 
         public Task<LoadedModel> Loading { get; set; } = null!;
+
+        public TaskCompletionSource Freed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }
 

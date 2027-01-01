@@ -123,8 +123,8 @@ public sealed partial class LiteEngine : IEngine
                 modelHost.Register(
                     KeyFor(leg.Pair),
                     fileBytes,
-                    _ => Task.FromResult(new LoadedModel(LoadAndWarmUp(leg.Pair))),
-                    fileBytes * UnmeasuredBytesPerFileByte);
+                    fileBytes * UnmeasuredBytesPerFileByte,
+                    _ => Task.FromResult(new LoadedModel(LoadAndWarmUp(leg.Pair))));
             }
 
             return await TranslateOnRoute(modelHost, route, protectedText, releasesAtStart, token).ConfigureAwait(false);
