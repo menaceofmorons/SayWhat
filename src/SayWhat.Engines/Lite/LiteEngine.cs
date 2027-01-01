@@ -19,6 +19,9 @@ public sealed partial class LiteEngine : IEngine
     private const string Pivot = "en";
     private const string Component = "Lite";
 
+    // TUNE: Lite pairs load at about 3 times their file size (305-370 MB from 105-112 MB of files).
+    private const int UnmeasuredBytesPerFileByte = 3;
+
     public static IReadOnlyList<string> RequiredFiles { get; } =
         [SourceTokeniserFile, TargetTokeniserFile, VocabularyFile, EncoderFile, DecoderFile];
 
@@ -116,8 +119,12 @@ public sealed partial class LiteEngine : IEngine
             var modelHost = CurrentHost();
             foreach (var leg in route)
             {
-                var path = folder.PathFor(leg.Pair);
-                modelHost.Register(KeyFor(leg.Pair), SizeOnDisk(path), _ => Task.FromResult(new LoadedModel(LoadAndWarmUp(leg.Pair))));
+                var fileBytes = SizeOnDisk(folder.PathFor(leg.Pair));
+                modelHost.Register(
+                    KeyFor(leg.Pair),
+                    fileBytes,
+                    _ => Task.FromResult(new LoadedModel(LoadAndWarmUp(leg.Pair))),
+                    fileBytes * UnmeasuredBytesPerFileByte);
             }
 
             return await Task.Run(() => TranslateOnRoute(modelHost, route, protectedText, releasesAtStart, token), CancellationToken.None)
