@@ -117,7 +117,7 @@ public sealed class SessionLoggerTests : IAsyncLifetime
         }
 
         await Until(() => logger.Rewrites == 1);
-        await Until(() => Body(logger).All(line => line == $"{Time} Pilot > RU hello"));
+        Assert.Equal(Enumerable.Repeat($"{Time} Pilot > RU hello", 5), Body(logger));
         await logger.CloseAsync();
         Assert.Equal(1, logger.Rewrites);
     }
