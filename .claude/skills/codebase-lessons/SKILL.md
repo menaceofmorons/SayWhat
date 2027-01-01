@@ -21,7 +21,7 @@ metadata:
 - `dotnet test` with xunit.v3 on the .NET 10 SDK needs root `global.json` `{"test":{"runner":"Microsoft.Testing.Platform"}}`; VSTest mode fails. (WS-1.1)
 - A fresh worktree needs `dotnet restore src/SayWhat.sln` before `dotnet test`; without it the test run fails with "using VSTest test runner" despite `global.json`. Restore again after adding a project reference, or a `--no-restore` build reports the new types as missing (CS0234). (WS-1.2, WS-2.7)
 - After writing files by hand, run `dotnet format whitespace` (not `--verify-no-changes`) to apply the repo line-ending style. (WS-1.4)
-- Opt-in live tests use xunit.v3 `Assert.SkipUnless(condition, reason)` with the git-ignored `src/SayWhat.Tests/.model-cache/` via `ModelTestCache.cs`. (WS-1.4)
+- Opt-in live tests use xunit.v3 `Assert.SkipUnless(condition, reason)` with the git-ignored `src/SayWhat.Tests/.model-cache/` via `ModelTestCache.cs`. `LiveLogIngestTests` is switched on by `SAYWHAT_LIVE=1` (its Developer steps by `SAYWHAT_LIVE_STEP`), not `SAYWHAT_RUN_INTEGRATION`. (WS-1.4, WS-2.Integration)
 - App XAML that uses any type of the app's own assembly (`{x:Static}`, `xmlns` local, `DataType`, a custom element) or the MSBuild-generated `Strings` class fails the build (CS0234 in the `_wpftmp` project); set such values and build such templates in code-behind. (WS-2.1, WS-2.2, WS-2.7)
 - `UseWPF` projects get no implicit `System.IO` using; add `using System.IO;`. (WS-2.1)
 - A `Dispatcher.UnhandledException` handler that sets `Handled` can swallow a failure inside `Window.Show()`; do not mark exceptions handled while a window is opening. (WS-2.1)
