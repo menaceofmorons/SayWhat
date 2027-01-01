@@ -45,10 +45,11 @@ public class ModelHostTests
                 TimeSpan.FromMinutes(10), ceilingMb * Mb, Clock, diagnostics, () => Interlocked.Read(ref memoryInUse));
         }
 
-        public void Register(string key, long sizeMb, TaskCompletionSource? gate = null, long? realMb = null)
+        public void Register(
+            string key, long sizeMb, TaskCompletionSource? gate = null, long? realMb = null, Action? onDispose = null)
         {
             var realBytes = (realMb ?? sizeMb) * Mb;
-            Host.Register(key, sizeMb * Mb, async _ =>
+            Host.Register(key, sizeMb * Mb, sizeMb * Mb, async _ =>
             {
                 lock (LoadCounts)
                 {
@@ -61,7 +62,11 @@ public class ModelHostTests
                 }
 
                 Interlocked.Add(ref memoryInUse, realBytes);
-                var session = new FakeSession(() => Interlocked.Add(ref memoryInUse, -realBytes));
+                var session = new FakeSession(() =>
+                {
+                    onDispose?.Invoke();
+                    Interlocked.Add(ref memoryInUse, -realBytes);
+                });
                 lock (Sessions)
                 {
                     Sessions[key] = session;
@@ -209,7 +214,7 @@ public class ModelHostTests
     {
         using var f = new Fixture();
         var attempts = 0;
-        f.Host.Register("a", 10 * Mb, _ =>
+        f.Host.Register("a", 10 * Mb, 10 * Mb, _ =>
             ++attempts == 1
                 ? throw new InvalidOperationException("boom")
                 : Task.FromResult(new LoadedModel(new object())));
@@ -234,7 +239,7 @@ public class ModelHostTests
     {
         using var f = new Fixture();
         using var release = new ManualResetEventSlim();
-        f.Host.Register("a", Mb, _ =>
+        f.Host.Register("a", Mb, Mb, _ =>
         {
             release.Wait();
             return Task.FromResult(new LoadedModel(new object()));
@@ -284,7 +289,7 @@ public class ModelHostTests
     public async Task Throwing_session_dispose_does_not_stop_other_unloads()
     {
         using var f = new Fixture();
-        f.Host.Register("bad", Mb, _ => Task.FromResult(new LoadedModel(new ThrowingSession())));
+        f.Host.Register("bad", Mb, Mb, _ => Task.FromResult(new LoadedModel(new ThrowingSession())));
         f.Register("good", 1);
         await f.UseAsync("bad");
         await f.UseAsync("good");
@@ -482,8 +487,8 @@ public class ModelHostTests
         var folder = Path.Combine(Path.GetTempPath(), "saywhat-host-" + Guid.NewGuid().ToString("N"));
         var diagnostics = new DiagnosticsLog(folder, TimeSpan.FromDays(1));
         using var f = new Fixture(diagnostics: diagnostics);
-        f.Host.Register("bad", Mb, _ => Task.FromResult(new LoadedModel(new ThrowingSession())));
-        f.Host.Register("broken", Mb, _ => throw new IOException("cannot load"));
+        f.Host.Register("bad", Mb, Mb, _ => Task.FromResult(new LoadedModel(new ThrowingSession())));
+        f.Host.Register("broken", Mb, Mb, _ => throw new IOException("cannot load"));
         f.Register("good", 1);
         await f.UseAsync("bad");
         await f.UseAsync("good");
@@ -582,19 +587,70 @@ public class ModelHostTests
     public async Task A_measured_model_keeps_its_measured_size_over_the_unmeasured_estimate()
     {
         using var f = new Fixture(500);
-        f.Host.Register("a", 100 * Mb, _ => Task.FromResult(new LoadedModel(new object())), 300 * Mb);
+        f.Host.Register("a", 100 * Mb, 300 * Mb, _ => Task.FromResult(new LoadedModel(new object())));
         var pending = f.Host.AcquireAsync("a", CancellationToken.None);
         (await pending).Dispose();
         Assert.Equal(100 * Mb, f.Host.LoadedBytes);
         f.Host.UnloadAll();
 
         var gate = new TaskCompletionSource<LoadedModel>(TaskCreationOptions.RunContinuationsAsynchronously);
-        f.Host.Register("a", 100 * Mb, _ => gate.Task, 300 * Mb);
+        f.Host.Register("a", 100 * Mb, 300 * Mb, _ => gate.Task);
         var again = f.Host.AcquireAsync("a", CancellationToken.None);
 
         Assert.Equal(100 * Mb, f.Host.LoadedBytes);
         gate.SetResult(new LoadedModel(new object()));
         (await again).Dispose();
+    }
+
+    [Fact]
+    public async Task A_load_waits_until_an_evicted_model_still_finishing_its_load_is_freed()
+    {
+        using var victimDisposing = new ManualResetEventSlim();
+        using var victimRelease = new ManualResetEventSlim();
+        using var abandonedDisposing = new ManualResetEventSlim();
+        using var abandonedRelease = new ManualResetEventSlim();
+        using var f = new Fixture(500);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Register("victim", 200, onDispose: () =>
+        {
+            victimDisposing.Set();
+            victimRelease.Wait();
+        });
+        f.Register("abandoned", 100, gate, realMb: 400, onDispose: () =>
+        {
+            abandonedDisposing.Set();
+            abandonedRelease.Wait();
+        });
+        f.Register("next", 200, realMb: 300);
+
+        try
+        {
+            await f.UseAsync("victim");
+            using var expiry = new CancellationTokenSource();
+            var abandoned = f.Host.AcquireAsync("abandoned", expiry.Token);
+            await Eventually(() => f.LoadCounts.ContainsKey("abandoned"));
+            await expiry.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned);
+            gate.SetResult();
+            await Eventually(() => victimDisposing.IsSet);
+
+            var next = f.Host.AcquireAsync("next", CancellationToken.None);
+            Assert.Equal(["next"], f.Host.LoadedKeys);
+            victimRelease.Set();
+            await Eventually(() => abandonedDisposing.IsSet);
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            var loadedEarly = f.LoadCounts.ContainsKey("next");
+            abandonedRelease.Set();
+            (await next).Dispose();
+
+            Assert.False(loadedEarly);
+            Assert.Equal(300 * Mb, f.Host.LoadedBytes);
+        }
+        finally
+        {
+            victimRelease.Set();
+            abandonedRelease.Set();
+        }
     }
 
     private sealed class ThrowingSession : IDisposable
