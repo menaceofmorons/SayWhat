@@ -54,8 +54,7 @@ metadata:
 - Disposing an ONNX `InferenceSession` while `Run` is in flight kills the test process (`0xC0000005` or an abort); free models only through `ModelHost` leases. (WS-2.5)
 - Tests that use real models or depend on timing go in `SerialTimingCollection`; positive waits for background work use 60 s, because CPU-heavy live tests starve the thread pool. (WS-2.5)
 - Process private-bytes measurements are disturbed by parallel tests: put real-allocation checks in `SerialMemoryCollection` and inject `ModelHost`'s `memoryInUse` elsewhere. (WS-2.5)
-- ONNX Runtime private bytes step up once after some 15-30 load/dispose cycles, then stay flat; measure leaks after a warm-up of at least 30 cycles. (WS-2.5)
-- ONNX Runtime allocates about 40% of a used Opus-MT model's memory on its first inference; measure with an inference inside the load. (WS-2.5)
+- ONNX Runtime memory: private bytes step up once after some 15-30 load/dispose cycles, then stay flat (measure leaks after at least 30 warm-up cycles); about 40% of a used Opus-MT model's memory is allocated on its first inference (measure with an inference inside the load). (WS-2.5)
 - A test with a short request timeout must not assume the model loads inside it: load first, or repeat until inference has started. (WS-2.5)
 - A test cache filled by download must be safe for parallel callers; a fresh worktree starts with it empty. (WS-2.5)
 - A `RunOptions.Terminate` stop surfaces as `OnnxRuntimeException`; convert it to `OperationCanceledException` when the token is cancelled. (WS-2.5)
@@ -69,11 +68,12 @@ metadata:
 - Model downloads are composed once in `SayWhat.Engines.ModelServices`; check them against the real publishers with `SAYWHAT_LIVE_DOWNLOADS=1` and `SAYWHAT_LIVE_REPORT={file}` on `ModelServicesLiveTests`, and the whole first run with `Live_FreshFolderFirstRunReachesTranslatedLines`. (WS-2.3, WS-2.7)
 - State database steps are numbered by list position: when parallel work streams each add one, a development `state.db` written before the merge by the later-numbered branch stops opening; delete it. (WS-2.2)
 - `SessionLineStore.Changed` is asynchronous: await `FlushAsync` before asserting on events or finishing a consumer, never inside a `Changed` handler. (WS-2.6)
-- To test a failed write on Windows hold the file open: `FileShare.None` fails an append; `FileShare.ReadWrite` lets appends through but fails `File.Move(overwrite)`. For the same reason, never poll a SayWhat log in a tight loop while its session runs. (WS-2.6)
+- To test a failed write on Windows hold the file open: `FileShare.None` fails an append; `FileShare.ReadWrite` lets appends through but fails `File.Move(overwrite)`. For the same reason, never poll a SayWhat log while its session runs: a failed rewrite is not retried until the next line, so wait on `SessionLogger.Rewrites`, then read the file. (WS-2.6, WS-2.Integration)
 - `TranslationQueue.DisposeAsync` fails unfinished lines instead of draining; in a test, wait for final line states or `Completed` before disposing. A `TimeProvider` timer on Windows can fire a few ms early or late: check deadlines where work is dispatched, and test expiry with a controlled clock. (WS-2.6)
 - Lines in a short-download hold are not in `SessionLineStore`: dispose `PipelineFront` (or call `ReleaseHeld`) before `store.FailPending`. (WS-2.6)
 - `DownloadManager` accepts only the publisher hosts; a stubbed download in a test must use one of their URLs; `SessionIntegrationTests` shows the real `ModelServices` composed offline. With model files missing and no stub, `ModelServices.Start()` downloads for real unless the `low-disk` flag is set; app tests stub through `SessionWiringDoubles`, which calls the constructor by reflection with a fixed argument count, so a new parameter fails at run time, not at build. (WS-2.6, WS-2.7)
 
 ### Dependencies
+- `Microsoft.ML.OnnxRuntime` has telemetry on by default (`OrtEnv.Instance().DisableTelemetryEvents()` turns it off); SayWhat allows none, so check every new native dependency for telemetry. (WS-2.Integration)
 - Inspect a NuGet package without a build: download `https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg` and open it as a zip. (WS-1.3)
 - `Microsoft.Data.Sqlite` 10.0.x depends on `SQLitePCLRaw` 2.1.13, not the 3.0.x line; pin only `Microsoft.Data.Sqlite` and let the bundle resolve. (WS-1.5)
