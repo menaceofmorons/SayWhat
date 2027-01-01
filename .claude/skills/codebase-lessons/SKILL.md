@@ -74,6 +74,6 @@ metadata:
 - `DownloadManager` accepts only the publisher hosts; a stubbed download in a test must use one of their URLs; `SessionIntegrationTests` shows the real `ModelServices` composed offline. With model files missing and no stub, `ModelServices.Start()` downloads for real unless the `low-disk` flag is set; app tests stub through `SessionWiringDoubles`, which calls the constructor by reflection with a fixed argument count, so a new parameter fails at run time, not at build. (WS-2.6, WS-2.7)
 
 ### Dependencies
-- `Microsoft.ML.OnnxRuntime` has telemetry on by default (`OrtEnv.Instance().DisableTelemetryEvents()` turns it off); SayWhat allows none, so check every new native dependency for telemetry. (WS-2.Integration)
+- `Microsoft.ML.OnnxRuntime` has telemetry on by default: create sessions only through `OnnxSessions.Create`, which turns it off first (`OnnxTelemetryTests` fails otherwise). That does not cover events from environment creation, and a Windows ETW enable notification turns telemetry back on. Check every new native dependency for telemetry. (WS-2.Integration)
 - Inspect a NuGet package without a build: download `https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg` and open it as a zip. (WS-1.3)
 - `Microsoft.Data.Sqlite` 10.0.x depends on `SQLitePCLRaw` 2.1.13, not the 3.0.x line; pin only `Microsoft.Data.Sqlite` and let the bundle resolve. (WS-1.5)
