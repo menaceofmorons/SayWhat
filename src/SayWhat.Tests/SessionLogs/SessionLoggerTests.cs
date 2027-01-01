@@ -116,6 +116,7 @@ public sealed class SessionLoggerTests : IAsyncLifetime
             Translate(sequence, "hello");
         }
 
+        await Until(() => logger.Rewrites == 1);
         await Until(() => Body(logger).All(line => line == $"{Time} Pilot > RU hello"));
         await logger.CloseAsync();
         Assert.Equal(1, logger.Rewrites);
@@ -169,14 +170,15 @@ public sealed class SessionLoggerTests : IAsyncLifetime
         using (new FileStream(logger.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
             Translate(1, "hello");
-            await Until(() => Recorded(diagnostics));
+            await Until(() => Recorded(diagnostics) && !File.Exists(logger.FilePath + ".tmp"));
             Assert.Equal(previous, File.ReadAllText(logger.FilePath));
             Assert.False(File.Exists(logger.FilePath + ".tmp"));
         }
 
         _store.Add(LineTestData.Make(2));
 
-        await Until(() => Body(logger) is [var first, _] && first == $"{Time} Pilot > RU hello");
+        await Until(() => logger.Rewrites == 1);
+        Assert.True(Body(logger) is [var first, _] && first == $"{Time} Pilot > RU hello");
     }
 
     [Fact]
@@ -195,7 +197,8 @@ public sealed class SessionLoggerTests : IAsyncLifetime
 
         _store.Add(LineTestData.Make(3));
 
-        await Until(() => Body(logger).Length == 3);
+        await Until(() => logger.Rewrites == 1);
+        Assert.Equal(3, Body(logger).Length);
     }
 
     [Fact]
