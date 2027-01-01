@@ -127,9 +127,7 @@ public sealed partial class LiteEngine : IEngine
                     fileBytes * UnmeasuredBytesPerFileByte);
             }
 
-            return await Task.Run(() => TranslateOnRoute(modelHost, route, protectedText, releasesAtStart, token), CancellationToken.None)
-                .WaitAsync(token)
-                .ConfigureAwait(false);
+            return await TranslateOnRoute(modelHost, route, protectedText, releasesAtStart, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
@@ -176,19 +174,39 @@ public sealed partial class LiteEngine : IEngine
         int releasesAtStart,
         CancellationToken cancellation)
     {
-        ModelChain? chain = null;
+        ModelChain chain;
         try
         {
-            try
+            var keys = route.Select(leg => KeyFor(leg.Pair)).ToArray();
+            chain = await Task.Run(() => modelHost.AcquireChainAsync(keys, cancellation), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            UnloadIfReleased(modelHost, releasesAtStart);
+            if (exception is OperationCanceledException)
             {
-                chain = await modelHost.AcquireChainAsync(route.Select(leg => KeyFor(leg.Pair)).ToArray(), cancellation)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
+                throw;
             }
 
+            return TranslationResult.Failure(EngineErrorCategory.Unavailable, exception.Message);
+        }
+
+        return await Task.Run(() => TranslateOnChain(modelHost, chain, route, text, releasesAtStart, cancellation), CancellationToken.None)
+            .WaitAsync(cancellation)
+            .ConfigureAwait(false);
+    }
+
+    private TranslationResult TranslateOnChain(
+        ModelHost modelHost,
+        ModelChain chain,
+        IReadOnlyList<Leg> route,
+        string text,
+        int releasesAtStart,
+        CancellationToken cancellation)
+    {
+        try
+        {
             MarkUsed(route);
             var current = text;
             foreach (var lease in chain.Leases)
@@ -206,11 +224,16 @@ public sealed partial class LiteEngine : IEngine
         }
         finally
         {
-            chain?.Dispose();
-            if (releasesAtStart != Volatile.Read(ref releases))
-            {
-                modelHost.UnloadAll();
-            }
+            chain.Dispose();
+            UnloadIfReleased(modelHost, releasesAtStart);
+        }
+    }
+
+    private void UnloadIfReleased(ModelHost modelHost, int releasesAtStart)
+    {
+        if (releasesAtStart != Volatile.Read(ref releases))
+        {
+            modelHost.UnloadAll();
         }
     }
 

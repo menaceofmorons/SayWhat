@@ -207,6 +207,51 @@ public sealed partial class LiteEngineTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_request_that_gives_up_returns_only_after_releasing_its_queued_load()
+    {
+        Install(root, "de-en");
+        using var clock = new HeldClock();
+        using var host = new ModelHost(TimeSpan.FromMinutes(10), 500L * 1024 * 1024, clock);
+        var engine = new LiteEngine(
+            folder,
+            catalogue,
+            () => host,
+            path => new FakeTranslator(Path.GetFileName(path), null, null, null),
+            TimeSpan.FromSeconds(60));
+        using var cancel = new CancellationTokenSource();
+
+        var translation = engine.Translate("hi", "de", "en", cancel.Token);
+        Assert.True(clock.Reached.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        await cancel.CancelAsync();
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        var returnedWhileClaiming = translation.IsCompleted;
+        clock.Resume.Set();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => translation);
+        Assert.False(returnedWhileClaiming);
+    }
+
+    private sealed class HeldClock : TimeProvider, IDisposable
+    {
+        public ManualResetEventSlim Reached { get; } = new();
+
+        public ManualResetEventSlim Resume { get; } = new();
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Reached.Set();
+            Resume.Wait(TimeSpan.FromSeconds(60));
+            return base.GetUtcNow();
+        }
+
+        public void Dispose()
+        {
+            Reached.Dispose();
+            Resume.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Each_model_load_runs_one_warm_up_line_before_any_real_line()
     {
         Install(root, "de-en");
